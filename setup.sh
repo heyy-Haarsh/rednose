@@ -13,7 +13,7 @@ mkdir -p "$state" && chmod 700 "$state"
 if [ ! -s "$state/config.json" ]; then
   echo "Looking for an AI that is signed in (up to a minute each)..."
   scratch="$(mktemp -d)"
-  for ai in 'claude -p --tools "" --strict-mcp-config --permission-mode default' \
+  for ai in 'claude -p --tools "" --strict-mcp-config --permission-mode dontAsk' \
             'codex exec --skip-git-repo-check --sandbox read-only -' \
             'gemini -p "Follow the instructions on stdin."'; do
     name="${ai%% *}"
