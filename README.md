@@ -9,12 +9,11 @@ Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas).
 1. **Reads the bug.** It fetches the GitHub issue and clones the repo.
 2. **Writes a test.** An AI writes one pytest file from the report.
 3. **Sees it fail.** The test has to fail on an assertion, twice in a row. Tests that pass, crash or flake are thrown away and tried again.
-4. **Writes a fix.** The AI changes one existing file.
+4. **Writes a fix.** The AI changes one existing file, or up to three if the bug needs it.
 5. **Sees it pass.** The new test and the rest of the suite must all pass.
+6. **Tries to break it.** It damages its own fix in up to 8 small ways, such as turning `>=` into `>`, shared between the files it changed, and reruns the tests each time. If a break slips through, it writes a stronger test, which must still fail on the old code and pass on the new.
 
-6. **Tries to break it.** It damages its own fix in up to 8 small ways, such as turning `>=` into `>`, and reruns the tests each time. If a break slips through, it writes a stronger test, which must still fail on the old code and pass on the new.
-
-It then comments on the issue with the evidence, opens a **draft** pull request, and files a dated copy of the evidence in Box if that connector is allowed. It never merges anything. If the report isn't a bug, it says why.
+It then opens a **draft** pull request and comments on the issue with the evidence. If the Box connector is allowed, it also files a verification receipt there and puts the receipt's SHA-256 on GitHub, so anyone holding the receipt can check it hasn't changed. Running an issue again updates the same draft and comment, unless a person has added commits to the draft. It never merges anything. If the report isn't a bug, it says why.
 
 The page shows each run live. The beetle is knitted row by row as the work goes on, and its nose turns red when the bug is reproduced and green when it's fixed. Any finished run can be replayed. Press the nose.
 
@@ -52,13 +51,19 @@ fly sprites automations create -o YOUR_ORG rednose night-shift \
   -- /home/sprite/rednose/.venv/bin/python /home/sprite/rednose/rednose.py --new
 ```
 
+### Let visitors run a prepared bug
+
+Give an issue the `try-me` label and anyone can run it from the page without the key, up to 5 runs a day in total. Change that with `"daily_tries"` in `~/.rednose/config.json`. When the runs are used up, visitors can still replay.
+
 ## Safety
 
-- Issues from people outside the project are ignored unless someone with access adds the `rednose` label.
-- The AI has no tools, connected apps or permission bypass when it's Claude, and a read-only sandbox when it's Codex.
-- AI-written code can't import outside the project and a short safe list, or use calls such as `open` and `eval`.
-- Tests run with a clean environment and, where the Sprite allows it, no network. The page shows this for each run.
-- Even so, it runs the repo's own code. Only point it at repos you trust.
+- **Strangers:** issues from outside the project are ignored unless someone with access adds the `rednose` label.
+- **The AI** has no tools, connected apps or permission bypass when it's Claude, and a read-only sandbox when it's Codex.
+- **AI-written code** can't import outside the project and a short safe list, or use calls such as `open` and `eval`.
+- **Test runs** get a clean environment. Where the Sprite allows it, they also have no network and can't see the AI logins.
+- **The page checks itself.** Every 10 minutes the server tries to do what should be impossible, such as reaching the network from a test run or reading your GitHub account, and shows what really happened.
+
+The GitHub and Box logins are never on the Sprite. The AI login is. Red Nose also runs the repo's own code, so only point it at repos you trust.
 
 ## Lock the connectors down
 

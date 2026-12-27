@@ -3,10 +3,14 @@
 import fcntl
 import hmac
 import json
+import os
+import re
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -42,10 +46,103 @@ def state():
             continue
         if case["status"] == "running" and not running:
             case["status"] = "error"  # the run was killed before it could finish
+        if case["status"] == "error":  # show the last good run instead, if there is one
+            try:
+                good = json.loads((rednose.GOOD / path.name).read_text())
+                last = case["events"][-1]["text"] if case.get("events") else ""
+                case = good | {"later_error": last or "It was interrupted."}
+            except (OSError, ValueError):
+                pass
         cases.append(case)
     cases.sort(key=lambda c: c["started"], reverse=True)
     running = any(c["status"] == "running" for c in cases)
-    return {"repo": rednose.REPO, "running": running, "cases": cases[:30]}
+    return {"repo": rednose.REPO, "running": running, "cases": cases[:30],
+            "checks": facts["checks"], "try": facts["try"], "tries_left": tries_left()}
+
+
+facts = {"checks": None, "try": [], "at": 0}
+
+
+def status_of(url):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "rednose"})
+        with urllib.request.urlopen(req, timeout=15) as res:
+            return res.status
+    except urllib.error.HTTPError as err:
+        return err.code
+    except OSError:
+        return None
+
+
+def look_for_tokens():
+    """Is there a GitHub or Box login lying around on this Sprite?"""
+    home = Path.home()
+    files = [home / ".git-credentials", home / ".netrc", home / ".config/gh/hosts.yml"]
+    named = [k for k, v in os.environ.items()
+             if v and re.search(r"(GITHUB|GH|BOX)\w*(TOKEN|KEY|SECRET|PAT)", k)]
+    return bool(named) or any(f.exists() and f.stat().st_size for f in files)
+
+
+def check_facts():
+    """Try the things that should be impossible, and report what really happened."""
+    checks = {"at": time.time(), "no_tokens": not look_for_tokens()}
+    checks |= rednose.probe_sandbox(rednose.sandbox())
+    try:
+        github, box = rednose.connector("github"), rednose.connector("box")
+        checks["github_only"] = bool(github) and (
+            status_of(f"{github}/repos/{rednose.REPO}") == 200
+            and status_of(f"{github}/user") == 403 and status_of(f"{github}/user/repos") == 403)
+        if box:
+            checks["box_add_only"] = (status_of(f"{box}/2.0/folders/0/items?limit=1") == 200
+                                      and status_of(f"{box}/2.0/files/1/content") == 403)
+        facts["try"] = [i["number"] for i in rednose.GitHub().get(
+            "/issues?state=open&labels=try-me&per_page=20") if "pull_request" not in i]
+    except rednose.Problem:
+        checks.setdefault("github_only", False)
+    facts["checks"] = checks
+
+
+def refresh_facts():
+    if time.monotonic() - facts["at"] > 600 or not facts["at"]:
+        facts["at"] = time.monotonic()
+        threading.Thread(target=check_facts, daemon=True).start()
+
+
+tries_lock = threading.Lock()
+
+
+def tries_today():
+    try:
+        saved = json.loads((rednose.HOME / "tries.json").read_text())
+        return saved["count"] if saved["day"] == time.strftime("%Y-%m-%d", time.gmtime()) else 0
+    except (OSError, ValueError, KeyError):
+        return 0
+
+
+def tries_left():
+    return max(0, int(rednose.setting("DAILY_TRIES", 5)) - tries_today())
+
+
+def count_try(change):
+    rednose.HOME.mkdir(parents=True, exist_ok=True)
+    (rednose.HOME / "tries.json").write_text(json.dumps(
+        {"day": time.strftime("%Y-%m-%d", time.gmtime()), "count": max(0, tries_today() + change)}))
+
+
+def visitor_run(number):
+    """Let anyone run a prepared bug, a few times a day. Returns (status, problem)."""
+    if number not in facts["try"]:
+        return 403, "Only the prepared bugs can be run by visitors."
+    with tries_lock:
+        if not tries_left():
+            return 429, "Today's live runs are used up. You can still replay any run."
+        if state()["running"]:
+            return 409, "Red Nose is already working on an issue. Watch it, then try again."
+        count_try(1)
+        problem = start(number)
+        if problem:
+            count_try(-1)
+        return (409, problem) if problem else (202, None)
 
 
 last_look = 0
@@ -87,9 +184,18 @@ class Page(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def issue_number(self):
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            number = int(json.loads(self.rfile.read(max(0, min(size, 1000))))["issue"])
+            return number if number > 0 else None
+        except (ValueError, KeyError, TypeError):
+            return None
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/api/state":
+            refresh_facts()
             now = state()
             self.reply(200, now)
             if not now["running"]:
@@ -101,6 +207,14 @@ class Page(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Nothing here."})
 
     def do_POST(self):
+        if self.path == "/api/try":
+            if self.headers.get("Content-Type") != "application/json":
+                return self.reply(415, {"error": "Send JSON."})
+            number = self.issue_number()
+            if not number:
+                return self.reply(400, {"error": "Give an issue number."})
+            status, problem = visitor_run(number)
+            return self.reply(status, {"error": problem} if problem else {"started": number})
         if self.path != "/api/run":
             return self.reply(404, {"error": "Nothing here."})
         try:
@@ -110,12 +224,8 @@ class Page(BaseHTTPRequestHandler):
         given = self.headers.get("X-Rednose-Key", "")
         if not key or not hmac.compare_digest(key.encode(), given.encode()):
             return self.reply(403, {"error": "That isn't the key. On your Sprite, run: cat ~/.rednose/key"})
-        try:
-            size = int(self.headers.get("Content-Length", 0))
-            number = int(json.loads(self.rfile.read(min(size, 1000)))["issue"])
-            if number < 1:
-                raise ValueError
-        except (ValueError, KeyError, TypeError):
+        number = self.issue_number()
+        if not number:
             return self.reply(400, {"error": "Give an issue number."})
         problem = start(number)
         self.reply(409 if problem else 202, {"error": problem} if problem else {"started": number})

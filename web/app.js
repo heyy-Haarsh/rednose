@@ -9,6 +9,11 @@ const CARE = {
   twice: '<circle cx="21" cy="21" r="15"/><path d="M14 21h0M28 21h0" stroke-width="6"/>',
   suite: '<path d="M6 7h30v28H6z"/><circle cx="21" cy="21" r="9"/><path d="m17 21 3 3 5-6"/>',
   hand: '<path d="M4 12h34l-5 22H9z"/><path d="M14 28v-9q0-3 3-3t3 3v-6q0-2 2-2t2 2v7q5-1 5 4v5"/>' };
+const CHECKS = [["no_tokens", "No GitHub or Box login is stored here", "A GitHub or Box login may be stored here"],
+  ["github_only", "GitHub access stops at the demo project", "GitHub access isn't limited to the demo project"],
+  ["offline", "Test runs can't reach the network", "Test runs may reach the network"],
+  ["logins_hidden", "Test runs can't see the Claude login", "Test runs may see the Claude login"],
+  ["box_add_only", "Box can be added to, but its files can't be opened", "Box files may be readable from here"]];
 let state = null, chosen = null, replay = null, shown = "";
 
 function el(tag, props = {}, ...kids) {
@@ -31,13 +36,27 @@ function drawLights(m) {
   const stages = STAGES.filter(s => s[0] !== "sabotage" || !m?.done || m.broke); // older runs never tried
   $("lights").replaceChildren(...stages.map(([id, name, glow], i) => {
     const passed = id === "red" ? m?.red : id === "green" ? m?.green : m && (i < m.reached || m.done && i === m.reached);
-    const li = el("li", { className: (passed || m?.now === id ? "lit " : "") + (m?.now === id ? "now" : "") },
-      el("span", { className: "bulb" }), name);
+    const lit = passed || m?.now === id;
+    const li = el("li", { className: (lit ? "lit " : "") + (m?.now === id ? "now" : "") },
+      el("button", { type: "button", disabled: !lit, onclick: () => showStage(id) }, el("span", { className: "bulb" }), name));
     if (m?.now === id) li.setAttribute("aria-current", "step");
     li.style.setProperty("--glow", glow);
     return li;
   }));
 }
+
+// A lit bulb takes you to what that stage produced
+function showStage(id) {
+  const part = document.getElementById("stage-" + id) || $("label");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  part.tabIndex = -1;
+  part.focus({ preventScroll: true });
+  part.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+  spot = id; clearTimeout(spotTimer);
+  part.classList.add("spot");
+  spotTimer = setTimeout(() => { spot = null; document.querySelector(".spot")?.classList.remove("spot"); }, 2600);
+}
+let spot = null, spotTimer;
 
 function code(text, diff) {
   const pre = el("pre", { tabIndex: 0 });
@@ -49,13 +68,14 @@ function code(text, diff) {
   }
   return pre;
 }
-const panel = (kind, title, note, ...body) => el("section", { className: kind }, el("h3", { textContent: title }), el("p", { textContent: note }), ...body);
+const panel = (id, kind, title, note, ...body) => el("section", { id: "stage-" + id, className: kind + (spot === id ? " spot" : "") }, el("h3", { textContent: title }), el("p", { textContent: note }), ...body);
 
 function verdict(item, m) {
   const p = item.proof;
   if (!m.done) return m.events.at(-1)?.text + "…";
   if (item.status === "fixed" && p.sabotage) {
-    const caught = p.sabotage.filter(b => b.caught).length, all = p.sabotage.length;
+    const caught = p.sabotage.filter(b => b.caught).length, all = p.sabotage.length, saved = p.sabotage.filter(b => b.rescued).length;
+    if (saved) return `The new test failed before the fix and passes after it. Then Red Nose broke the fix ${all} ways. ${saved} slipped past at first, so it wrote a stronger test, which ${caught === all ? "caught them all" : `brought the total caught to ${caught}`}.`;
     return `The new test failed before the fix and passes after it. Then Red Nose broke the fix ${all} ways, and the tests caught ${caught === all ? "every one" : caught}.`;
   }
   if (item.status === "fixed") return "The new test failed before the fix and passes after it. The rest of the suite still passes.";
@@ -66,22 +86,26 @@ function verdict(item, m) {
 
 function drawLabel(item, m) {
   const p = item.proof, parts = [], care = [];
+  if (item.body) parts.push(panel("read", "wide", "The report", "What Red Nose was given.", el("blockquote", { textContent: item.body })));
   if (m.red && p.test_code) parts.push(
-    panel("red", "The test", "Written from the bug report.", code(p.test_code)),
-    panel("red", "Before the fix", "What happened when it ran.", code(p.red_log)));
+    panel("test", "red", "The test", p.strengthened && m.done ? "Written from the bug report, then made stronger." : "Written from the bug report.", code(!m.done && p.weak_test || p.test_code)),
+    panel("red", "red", "Before the fix", "What happened when it ran.", code(p.red_log)));
   if (m.green && p.fix_diff) parts.push(
-    panel("green", "The fix", `The change, in ${p.fix_file}.`, code(p.fix_diff, true)),
-    panel("green", "After the fix", "The whole suite, including the new test.", code(p.green_log)));
-  if (m.done && p.sabotage) parts.push(el("section", { className: "sabotage" }, el("h3", { textContent: "Breaking its own fix" }),
-    el("p", { textContent: "A test that never complains proves nothing. Each line is damage done on purpose, and whether the tests noticed." + (p.strengthened ? " Some got past at first, so Red Nose made its test stronger." : "") }),
-    el("ul", {}, ...p.sabotage.map(b => el("li", { className: b.caught ? "caught" : "missed" }, el("strong", { textContent: b.caught ? "Caught" : "Missed" }),
-      el("code", {}, el("del", { textContent: b.was }), " ", el("ins", { textContent: b.now })), el("span", { textContent: `line ${b.line}` }))))));
+    panel("fix", "green", "The fix", `The change, in ${(p.fix_files || [p.fix_file]).join(" and ")}.`, code(p.fix_diff, true)),
+    panel("green", "green", "After the fix", "The whole suite, including the new test.", code(p.green_log)));
+  if (m.done && p.sabotage) parts.push(el("section", { id: "stage-sabotage", className: "sabotage" + (spot === "sabotage" ? " spot" : "") }, el("h3", { textContent: "Breaking its own fix" }),
+    el("p", { textContent: "A test that never complains proves nothing. Each line is damage done on purpose, and whether the tests noticed. Open one to see which test caught it." + (p.strengthened ? " Some got past at first, so Red Nose made its test stronger." : "") }),
+    el("ul", {}, ...p.sabotage.map(b => el("li", { className: b.rescued ? "rescued" : b.caught ? "caught" : "missed" }, el("details", {},
+      el("summary", {}, el("strong", { textContent: b.rescued ? "Rescued" : b.caught ? "Caught" : "Missed" }),
+        el("code", {}, el("del", { textContent: b.was }), " ", el("ins", { textContent: b.now })), el("span", { textContent: `${b.file || p.fix_file || ""} line ${b.line}` })),
+      el("p", { textContent: (b.rescued ? "The first test missed this. The stronger test catches it. " : b.caught ? "" : "Every test still passed. The change may make no difference, or the tests may have a gap. ") + (b.by?.length ? "Caught by " + b.by.map(n => n.split("::").pop()).join(", ") + "." : "") })))))));
   if (m.done) {
     if (m.red) care.push(["twice", "Failed twice before it counted"]);
     if (p.offline && m.red) care.push(["net", "Tests ran with the network off"]);
+    if (m.done && p.receipt_sha256) care.push(["box", `Receipt in Box, SHA-256 starts ${p.receipt_sha256.slice(0, 8)}`]);
     if (m.green) care.push(["suite", "Whole suite passes"]);
     if (p.pull_url) care.push(["hand", "Draft only: a person merges it"]);
-    if (p.box_file) care.push(["box", "Evidence filed in Box"]);
+    if (p.box_file && !p.receipt_sha256) care.push(["box", "Evidence filed in Box"]);
   }
   const wasOpen = $("label").querySelector("details")?.open;
   const careList = el("ul", { className: "care" });
@@ -92,19 +116,37 @@ function drawLabel(item, m) {
     careList.append(li);
   }
   const links = [link(item.url, `Issue ${item.number}`), m.done && link(p.pull_url, "Draft pull request"), m.done && link(p.comment_url, "Comment on GitHub")].filter(Boolean);
+  const openBreaks = [...$("label").querySelectorAll(".sabotage details")].map(d => d.open), same = $("label").dataset.run === `${item.number}/${item.started}`;
+  $("label").dataset.run = `${item.number}/${item.started}`;
   $("label").replaceChildren(...[
     el("h2", { textContent: item.title }),
     el("p", { className: "verdict", role: "status", textContent: verdict(item, m) }),
+    m.done && item.later_error ? el("p", { textContent: `This is the last finished run. A later one stopped: ${item.later_error}` }) : null,
     links.length ? el("div", { className: "links" }, ...links) : null,
     parts.length ? el("div", { className: "proof" }, ...parts) : null,
     care.length ? careList : null,
     el("details", { open: wasOpen ?? !m.done }, el("summary", { textContent: "Everything it did" }),
       el("ol", { className: "steps" }, ...m.events.map(e => el("li", { className: e.kind }, el("span", { textContent: e.t.toFixed(1) + " s" }), el("span", { textContent: e.text })))))
   ].filter(Boolean));
+  if (same) $("label").querySelectorAll(".sabotage details").forEach((d, i) => { d.open = openBreaks[i] || false; });
+}
+
+function drawChecks() {
+  const c = state.checks;
+  $("checks").hidden = !c;
+  if (!c) return;
+  $("checked-at").textContent = `The server tried each of these at ${new Date(c.at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, rather than taking them on trust.`;
+  $("check-list").replaceChildren(...CHECKS.filter(([id]) => id in c).map(([id, good, bad]) =>
+    el("li", { className: c[id] ? "good" : "not" }, el("strong", { textContent: c[id] ? "Pass" : "Fail" }), c[id] ? good : bad)));
 }
 
 function draw() {
   if (!state) return;
+  drawChecks();
+  const pick = state.cases.find(c => c.number === chosen) || state.cases[0];
+  $("try").hidden = !pick || state.running || !!replay || !state.tries_left || !state.try.includes(pick.number);
+  $("try").textContent = `Run issue ${pick?.number} live`;
+  $("try").title = `${state.tries_left} live runs left today`;
   const item = state.cases.find(c => c.number === chosen) || state.cases[0];
   $("tags").hidden = !state.cases.length;
   if (!item) {
@@ -115,7 +157,7 @@ function draw() {
     return;
   }
   const count = replay?.number === item.number ? replay.count : item.events.length;
-  const key = JSON.stringify([item.number, item.started, item.status, count, item.proof.comment_url, state.cases.map(c => [c.number, c.status])]);
+  const key = JSON.stringify([item.number, item.started, item.status, count, item.proof.comment_url, state.cases.map(c => [c.number, c.status]), !!replay]);
   $("report").href = `https://github.com/${state.repo}/issues/new`; $("report").hidden = false;
   if (key === shown) return;
   shown = key;
@@ -148,10 +190,26 @@ $("replay").onclick = () => {
   draw(); next();
 };
 
-let audio;
+$("try").onclick = async e => {
+  const number = (state.cases.find(c => c.number === chosen) || state.cases[0]).number, note = $("try-note");
+  e.target.disabled = true; note.hidden = false; note.textContent = "Casting on…";
+  try {
+    const res = await fetch("api/try", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ issue: number }) });
+    const out = await res.json();
+    if (!res.ok) throw Error(out.error);
+    note.textContent = `Red Nose is working on issue ${number} right now. This is live, so it takes a minute or two.`;
+    stopReplay(); chosen = number; scrollTo({ top: 0, behavior: "smooth" }); quiet = 0; poll();
+  } catch (err) { note.textContent = err.message; }
+  e.target.disabled = false;
+};
+
+let audio, tacky = false;
+const HONK = [[0, 330], [.2, 247]];
+// Jingle Bells (1857), for nose
+const JINGLE = [[0, 330], [.25, 330], [.5, 330], [1, 330], [1.25, 330], [1.5, 330], [2, 330], [2.25, 392], [2.5, 262], [2.87, 294], [3, 330]];
 function honk() {
   if (!audio) return; // browsers only allow sound after the nose has been pressed
-  for (const [when, pitch] of [[0, 330], [.2, 247]]) {
+  for (const [when, pitch] of tacky ? JINGLE : HONK) {
     const o = audio.createOscillator(), g = audio.createGain(), f = audio.createBiquadFilter(), t = audio.currentTime + when;
     o.type = "sawtooth"; o.frequency.setValueAtTime(pitch * 1.12, t); o.frequency.exponentialRampToValueAtTime(pitch, t + .05);
     f.type = "bandpass"; f.frequency.value = 900; f.Q.value = 1.6;
@@ -160,6 +218,16 @@ function honk() {
   }
 }
 $("nose").onclick = () => { audio ??= new AudioContext(); audio.resume(); honk(); };
+
+$("tacky").onclick = e => {
+  tacky = !tacky;
+  document.body.classList.toggle("tacky", tacky);
+  e.target.setAttribute("aria-pressed", tacky);
+  e.target.textContent = tacky ? "Make it tasteful again" : "Make it tackier";
+  $("marquee").hidden = !tacky;
+  $("marquee").firstElementChild.textContent = "HO HO HONK!   YOUR CODE HAS BEEN VERY NAUGHTY   PRESS THE NOSE FOR A SONG   100% ACRYLIC   DO NOT TUMBLE DRY   ".repeat(3);
+  if (tacky) { audio ??= new AudioContext(); audio.resume(); honk(); scrollTo({ top: 0 }); }
+};
 
 $("open-run").onclick = e => {
   const open = $("run").hidden;

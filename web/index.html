@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<p id="marquee" aria-hidden="true" hidden><span></span></p>
 <header class="hero">
   <h1 class="sr">Red Nose</h1>
   <canvas id="sweater" aria-hidden="true"></canvas>
@@ -26,9 +27,11 @@
     <p class="lead">File a bug. Red Nose writes a test that fails, then a fix that makes it pass, then tries to break its own fix.</p>
     <div class="actions">
       <button id="replay" class="button" type="button" hidden>Replay this run</button>
+      <button id="try" class="button gold" type="button" hidden>Run it live</button>
       <a id="report" class="button second" target="_blank" rel="noopener" hidden>Report a bug</a>
       <button id="open-run" class="button quiet" type="button" aria-expanded="false" aria-controls="run">Start a run</button>
     </div>
+    <p class="small" id="try-note" role="status" hidden></p>
     <p class="small">New bugs are picked up within a minute while you watch. Bugs from outside the project wait until the owner approves them.</p>
     <form id="run" hidden>
       <label>Issue number <input id="issue" type="number" min="1" required inputmode="numeric"></label>
@@ -42,8 +45,17 @@
   <article id="label" class="label" aria-live="off"></article>
 </main>
 
+<section class="checks" id="checks" hidden>
+  <div>
+    <h2>Checked live on this Sprite</h2>
+    <p id="checked-at"></p>
+    <ul id="check-list"></ul>
+  </div>
+</section>
+
 <footer>
-  <p>Runs on a <a href="https://fly.io/sprites">Fly.io Sprite</a>. GitHub is reached through a Sprites connector, so the token never touches this machine.</p>
+  <p>Runs on a <a href="https://fly.io/sprites">Fly.io Sprite</a>. GitHub is reached through a Sprites connector, so its token never touches this machine.</p>
+  <button id="tacky" class="button quiet" type="button" aria-pressed="false">Make it tackier</button>
 </footer>
 <script src="knit.js"></script>
 <script src="app.js"></script>

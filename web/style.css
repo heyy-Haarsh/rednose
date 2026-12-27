@@ -30,7 +30,10 @@ main { max-width: 1120px; margin: auto; padding: 0 24px 72px; }
   content: ""; position: absolute; left: calc(50% - 50vw); right: calc(50% - 50vw); top: 11px;
   border-top: 5px solid #04291b;
 }
-.lights li { flex: 1; text-align: center; position: relative; padding-top: 70px; line-height: 1.2; font-weight: 700; }
+.lights li { flex: 1; position: relative; }
+.lights button { width: 100%; font: inherit; font-weight: 700; line-height: 1.2; color: inherit; background: none; border: 0; padding: 70px 0 6px; cursor: pointer; }
+.lights button:disabled { cursor: default; }
+.lights button:not(:disabled):hover { text-decoration: underline; text-underline-offset: .2em; }
 .bulb { position: absolute; top: 4px; left: 50%; width: 34px; height: 58px; margin-left: -17px; transform-origin: 50% 8px; }
 .bulb::before { content: ""; position: absolute; left: 9px; width: 16px; height: 17px; background: #04291b; border-radius: 3px; }
 .bulb::after {
@@ -44,7 +47,7 @@ main { max-width: 1120px; margin: auto; padding: 0 24px 72px; }
 
 .intro { display: grid; grid-template-columns: 1fr auto; gap: 20px 48px; align-items: center; margin: 52px 0 44px; }
 .lead { margin: 0; max-width: 32ch; font-size: clamp(1.45rem, 3.2vw, 2.15rem); line-height: 1.18; font-weight: 800; font-stretch: 88%; text-wrap: pretty; }
-.actions { display: flex; flex-wrap: wrap; gap: 14px; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px; max-width: 390px; }
 .button {
   font: inherit; font-weight: 800; color: #fff; background: #c90d26; cursor: pointer;
   border: 0; padding: 13px 22px; border-radius: 4px; outline: 2px dashed #ffffffa0; outline-offset: -6px;
@@ -53,6 +56,8 @@ main { max-width: 1120px; margin: auto; padding: 0 24px 72px; }
 .button.second { background: var(--wool); color: var(--ink); outline-color: #16241d80; }
 .button.second:hover { background: #fff; }
 a.button { text-decoration: none; }
+.button.gold { background: var(--gold); color: var(--ink); outline-color: #16241d80; }
+.button.gold:hover { background: #ffd257; }
 .button.quiet { background: none; color: var(--wool); outline-color: #fff3d680; }
 .button.quiet:hover { background: var(--pine-deep); }
 .small { grid-column: 1 / -1; margin: 0; max-width: 72ch; }
@@ -89,10 +94,18 @@ a.button { text-decoration: none; }
 pre { font: 400 .78rem/1.65 "Martian Mono", monospace; margin: 10px 0 0; padding: 16px; overflow-x: auto; background: #eef1eb; border-left: 7px solid var(--edge, #9aa89f); max-height: 420px; tab-size: 4; }
 .red { --edge: var(--berry); } .green { --edge: var(--mint); }
 pre .add { background: #c2f0d5; display: inline-block; min-width: 100%; } pre .del { background: #ffd0d6; display: inline-block; min-width: 100%; }
-.sabotage { grid-column: 1 / -1; }
+.sabotage, .wide { grid-column: 1 / -1; }
+blockquote { margin: 10px 0 0; padding: 14px 18px; background: #eef1eb; border-left: 7px solid var(--gold); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
+.spot { outline: 5px solid var(--gold); outline-offset: 12px; }
 .sabotage ul { list-style: none; padding: 0; margin: 12px 0 0; }
-.sabotage li { display: grid; grid-template-columns: 5.2rem 1fr auto; gap: 4px 12px; align-items: baseline; padding: 11px 14px; border-left: 7px solid var(--mint); background: #eef1eb; margin-bottom: 5px; }
+.sabotage details { margin: 0; }
+.sabotage summary { display: grid; grid-template-columns: 5.6rem 1fr auto; gap: 4px 12px; align-items: baseline; list-style: none; font-weight: 500; padding: 11px 14px; }
+.sabotage summary::-webkit-details-marker { display: none; }
+.sabotage summary:hover { background: #0000000a; }
+.sabotage details p { margin: 0; padding: 0 14px 12px; overflow-wrap: anywhere; }
+.sabotage li { border-left: 7px solid var(--mint); background: #eef1eb; margin-bottom: 5px; }
 .sabotage .missed { border-color: var(--gold); background: #fff3cf; }
+.sabotage .rescued { border-color: #7a3cff; background: #efe8ff; } .sabotage .rescued strong { color: #5a1fd6; }
 .sabotage .caught strong { color: #0b6b3d; } .sabotage .missed strong { color: #7a5200; }
 .sabotage code { font: 400 .78rem/1.7 "Martian Mono", monospace; overflow-wrap: anywhere; min-width: 0; }
 .sabotage del { background: #ffd0d6; } .sabotage ins { background: #e5d8ff; text-decoration: none; } .sabotage del, .sabotage ins { padding: 2px 6px; }
@@ -103,14 +116,38 @@ details { margin-top: 26px; } summary { cursor: pointer; font-weight: 750; }
 .steps { padding: 0; margin: 12px 0 0; list-style: none; }
 .steps li { display: grid; grid-template-columns: 4.6rem 1fr; padding: 5px 0; }
 .steps .ok { color: #0b6b3d; font-weight: 700; } .steps .bad { color: #b00a20; font-weight: 700; }
-footer { background: var(--pine-deep); padding: 30px 24px; } footer p { max-width: 1072px; margin: auto; }
+.checks { background: #052f20; padding: 44px 24px; }
+.checks > div { max-width: 1072px; margin: auto; }
+.checks h2 { margin: 0 0 4px; font-size: 1.6rem; font-weight: 850; font-stretch: 84%; }
+.checks p { margin: 0 0 18px; max-width: 70ch; }
+.checks ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px 32px; }
+.checks li { display: grid; grid-template-columns: 3.2rem 1fr; gap: 10px; align-items: baseline; padding: 8px 0; font-weight: 600; }
+.checks strong { text-align: center; border-radius: 3px; color: var(--ink); background: #6fe3a6; } .checks .not strong { background: #ff93a1; }
+
+/* Tacky mode: for the Ugliest Sweater judges */
+#marquee { margin: 0; overflow: hidden; white-space: pre; background: var(--gold); color: #c90d26; font: 700 1.5rem/2 "Comic Sans MS", "Comic Neue", cursive; }
+#marquee span { display: inline-block; animation: march 34s linear infinite; }
+@keyframes march { to { transform: translateX(-66.66%); } }
+.tacky { background: repeating-linear-gradient(45deg, #0b5a3c 0 34px, #c90d26 34px 68px, #0b5a3c 68px 102px, #a3157a 102px 136px); cursor: crosshair; }
+.tacky #sweater { filter: saturate(1.7) contrast(1.05); }
+.tacky .lights, .tacky .intro { background: #063a27; box-shadow: 0 0 0 100vmax #063a27; clip-path: inset(0 -100vmax); }
+.tacky .lead, .tacky .label h2, .tacky .label h3, .tacky .button { font-family: "Comic Sans MS", "Comic Neue", cursive; }
+.tacky .lead { color: var(--gold); text-shadow: 3px 3px 0 #c90d26, 6px 6px 0 #a3157a; }
+.tacky .button { transform: rotate(-3deg); } .tacky .button:nth-child(even) { transform: rotate(3deg); }
+.tacky .label { transform: rotate(-.7deg); border: 14px solid; border-image: repeating-linear-gradient(45deg, #e8112d 0 16px, #fff 16px 32px) 14; }
+.tacky .label h2 { color: #c90d26; }
+.tacky .lights li:nth-child(odd) .bulb { animation: swing .9s ease-in-out infinite alternate; }
+.tacky .lights li:nth-child(even) .bulb { animation: swing .7s ease-in-out infinite alternate-reverse; }
+
+footer { background: var(--pine-deep); padding: 30px 24px; } footer > * { display: block; max-width: 1072px; margin: 0 auto; }
+footer .button { margin: 18px max(0px, calc(50% - 536px)) 0; }
 
 @media (max-width: 760px) {
   main { padding: 0 16px 56px; }
   .intro, .proof { grid-template-columns: 1fr; }
   .lights { gap: 4px; }
   .lights li { font-size: .78rem; }
-  .sabotage li { grid-template-columns: 1fr auto; }
+  .sabotage summary { grid-template-columns: 1fr auto; }
   .sabotage code { grid-column: 1 / -1; grid-row: 2; }
 }
-@media (prefers-reduced-motion: reduce) { .lights li.now .bulb { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .lights li.now .bulb, .tacky .lights .bulb, #marquee span { animation: none !important; } }

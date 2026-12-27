@@ -29,7 +29,8 @@ def world(tmp_path, monkeypatch):
     for args in (["init", "-q"], ["add", "."],
                  ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
         subprocess.run(["git", *args], cwd=repo, check=True)
-    calls, providers = [], ["github"]
+    calls, providers, pulls, comments = [], ["github"], [], []
+    messages = [rednose.SIGNED]
     issue = {"number": 2, "title": "500 is charged", "body": "Should be free",
              "author_association": "OWNER", "user": {"login": "me"}, "labels": []}
 
@@ -49,12 +50,16 @@ def world(tmp_path, monkeypatch):
             elif "/issues?" in self.path:
                 self.answer([issue, {**issue, "number": 3, "author_association": "NONE"},
                              {**issue, "number": 4, "pull_request": {}}])
+            elif "/comments?" in self.path:
+                self.answer(comments)
             elif "/issues/" in self.path:
                 self.answer(issue)
             elif "/git/ref/" in self.path:
                 self.answer({"object": {"sha": "head"}})
+            elif "/pulls?" in self.path:
+                self.answer(pulls)
             elif "/git/commits/" in self.path:
-                self.answer({"tree": {"sha": "tree"}})
+                self.answer({"tree": {"sha": "tree"}, "message": messages[0]})
             else:
                 self.answer({"default_branch": "main"})
 
@@ -71,7 +76,9 @@ def world(tmp_path, monkeypatch):
             body = json.loads(raw)
             what = self.path.split("rednose-demo")[-1]
             calls.append((what, body))
-            self.answer({"sha": "new", "html_url": "https://example.test" + what})
+            self.answer({"sha": "new", "number": 9, "html_url": "https://example.test" + what})
+
+        do_PATCH = do_POST
 
         def log_message(self, *args):
             pass
@@ -82,6 +89,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(rednose, "CLONE_URL", str(repo))
     monkeypatch.setattr(rednose, "HOME", tmp_path / "home")
     monkeypatch.setattr(rednose, "CASES", tmp_path / "home" / "cases")
+    monkeypatch.setattr(rednose, "GOOD", tmp_path / "home" / "good")
 
     def play(*replies):
         left = list(replies)
@@ -89,6 +97,7 @@ def world(tmp_path, monkeypatch):
         return rednose.work_on(2)
 
     play.calls, play.issue, play.providers = calls, issue, providers
+    play.pulls, play.comments, play.messages, play.repo = pulls, comments, messages, repo
     yield play
     server.shutdown()
 
@@ -160,19 +169,19 @@ def test_every_break_is_caught_without_asking_again(world):
 
 
 def test_missed_breaks_lead_to_a_stronger_test(world, monkeypatch):
-    weak = [{"line": 3, "was": ">= 500", "now": ">= 499",
+    weak = [{"file": "shop.py", "line": 3, "was": ">= 500", "now": ">= 499",
              "code": SHOP.replace("> 500", ">= 499")}]
-    monkeypatch.setattr(rednose, "ways_to_break", lambda *a: weak)
+    monkeypatch.setattr(rednose, "plan_breaks", lambda *a: weak)
     proof = world(RED, FIX, STRONG)["proof"]
-    assert proof["strengthened"] and proof["sabotage"][0]["caught"]
+    assert proof["strengthened"] and proof["sabotage"][0]["rescued"]
     blobs = [body["content"] for path, body in world.calls if path == "/git/blobs"]
     assert any(b"499" in base64.b64decode(b) for b in blobs)
 
 
 def test_a_useless_stronger_test_is_thrown_away(world, monkeypatch):
-    weak = [{"line": 3, "was": ">= 500", "now": ">= 499",
+    weak = [{"file": "shop.py", "line": 3, "was": ">= 500", "now": ">= 499",
              "code": SHOP.replace("> 500", ">= 499")}]
-    monkeypatch.setattr(rednose, "ways_to_break", lambda *a: weak)
+    monkeypatch.setattr(rednose, "plan_breaks", lambda *a: weak)
     case = world(RED, FIX, PASSES)
     assert case["status"] == "fixed" and not case["proof"]["sabotage"][0]["caught"]
     assert "ships_free(500)" in case["proof"]["test_code"]
@@ -184,7 +193,9 @@ def test_evidence_goes_to_box(world):
     assert case["proof"]["box_file"] == "88"
     upload = dict(world.calls)["/upload/files/content"]
     assert upload.index(b'name="attributes"') < upload.index(b'name="file"')
-    assert b'"id": "77"' in upload and b"Every test passes" in upload
+    assert b'"id": "77"' in upload and b"Every test passes" in upload and b"Second run" in upload
+    sha = case["proof"]["receipt_sha256"]
+    assert sha in world.calls[-1][1]["body"] and sha in world.calls[-2][1]["body"]
 
 
 def test_box_trouble_never_spoils_a_run(world):
@@ -194,10 +205,62 @@ def test_box_trouble_never_spoils_a_run(world):
 
 
 def test_tests_have_no_network(tmp_path):
-    prefix = rednose.offline_prefix()
+    prefix = rednose.sandbox()
     if not prefix:
         pytest.skip("this machine can't isolate the network")
     (tmp_path / "test_net.py").write_text(
         "import socket, pytest\ndef test_n():\n    with pytest.raises(OSError):\n"
         "        socket.create_connection(('1.1.1.1', 53), 3)\n")
     assert rednose.run_tests(tmp_path, prefix)[0] == 0
+
+
+def test_cage_really_hides_the_logins(tmp_path, monkeypatch):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / ".credentials.json").write_text("secret")
+    (tmp_path / ".claude.json").write_text("secret")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(rednose, "HOME", tmp_path / ".rednose")
+    cage = rednose.sandbox()
+    if "-rnm" not in cage:
+        # The folder appears only after the first probe, so probe once before deciding.
+        pytest.skip("this machine can't hide files")
+    rednose.probe_sandbox(cage)
+    assert rednose.probe_sandbox(cage) == {"offline": True, "logins_hidden": True}
+    assert rednose.probe_sandbox([])["logins_hidden"] is False
+
+
+def test_running_again_updates_the_same_draft_and_comment(world):
+    world.pulls.append({"number": 9, "draft": True, "title": "x", "head": {
+        "ref": "rednose/issue-2-1", "sha": "s", "repo": {"full_name": rednose.REPO}}})
+    world.comments.append({"id": 5, "body": rednose.MARK, "author_association": "OWNER"})
+    assert world(RED, FIX)["status"] == "fixed"
+    paths = [path for path, _ in world.calls]
+    assert "/git/refs/heads/rednose/issue-2-1" in paths and "/issues/comments/5" in paths
+    assert "/pulls" not in paths and "/issues/2/comments" not in paths
+
+
+def test_a_draft_with_human_commits_is_left_alone(world):
+    world.pulls.append({"number": 9, "draft": True, "title": "x", "head": {
+        "ref": "rednose/issue-2-1", "sha": "s", "repo": {"full_name": rednose.REPO}}})
+    world.messages[0] = "my own tweak"
+    world.comments.append({"id": 5, "body": rednose.MARK, "author_association": "NONE"})
+    world(RED, FIX)
+    paths = [path for path, _ in world.calls]
+    assert "/pulls" in paths and "/issues/2/comments" in paths
+    assert not any("heads/rednose" in path for path in paths)
+
+
+def test_fixes_can_span_files_but_not_too_many():
+    here = {f"{n}.py": type("P", (), {"read_text": lambda self: "x = 1\n"})() for n in "abcd"}
+    reply = lambda names: "\n".join(f"FILE: {n}.py\n```python\nx = 2\n```" for n in names)
+    assert list(rednose.read_fix(reply("ab"), here)[0]) == ["a.py", "b.py"]
+    assert "most allowed" in rednose.read_fix(reply("abcd"), here)[1]
+    assert "existing file" in rednose.read_fix(reply("z"), here)[1]
+    assert "import os" in rednose.read_fix("FILE: a.py\n```python\nimport os\n```", here)[1]
+
+
+def test_breaks_are_shared_between_files():
+    old, new = "def f(a):\n    return a + 1\n", "def f(a):\n    return a + 2 + a * 3 - a\n"
+    plan = rednose.plan_breaks({"a.py": old, "b.py": old}, {"a.py": new, "b.py": new})
+    assert len(plan) == rednose.MAX_BREAKS
+    assert [w["file"] for w in plan].count("a.py") == rednose.MAX_BREAKS // 2
