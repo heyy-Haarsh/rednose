@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import http.server
 import json
@@ -135,6 +136,46 @@ def test_new_issues_skips_strangers_pulls_and_finished_work(world):
     assert rednose.new_issues() == [2]
     world(RED, FIX)
     assert rednose.new_issues() == []
+
+
+STRONG = RED.replace("ships_free(500)", "ships_free(500)\n    assert not ships_free(499)")
+
+
+def test_breaks_cover_the_fixed_line():
+    ways = rednose.ways_to_break(SHOP, SHOP.replace("> 500", ">= 500"))
+    assert ("amount >= 500", "amount > 500") in [(w["was"], w["now"]) for w in ways]
+    assert all(compile(w["code"], "x", "exec") for w in ways)
+    assert len({w["code"] for w in ways}) == len(ways)
+
+
+def test_a_fix_that_only_deletes_still_gets_tested():
+    before = "def f(a):\n    a = a + 1\n    return a * 2\n"
+    assert rednose.ways_to_break(before, "def f(a):\n    return a * 2\n")
+
+
+def test_every_break_is_caught_without_asking_again(world):
+    proof = world(RED, FIX)["proof"]
+    assert proof["sabotage"] and all(b["caught"] for b in proof["sabotage"])
+    assert "strengthened" not in proof
+
+
+def test_missed_breaks_lead_to_a_stronger_test(world, monkeypatch):
+    weak = [{"line": 3, "was": ">= 500", "now": ">= 499",
+             "code": SHOP.replace("> 500", ">= 499")}]
+    monkeypatch.setattr(rednose, "ways_to_break", lambda *a: weak)
+    proof = world(RED, FIX, STRONG)["proof"]
+    assert proof["strengthened"] and proof["sabotage"][0]["caught"]
+    blobs = [body["content"] for path, body in world.calls if path == "/git/blobs"]
+    assert any(b"499" in base64.b64decode(b) for b in blobs)
+
+
+def test_a_useless_stronger_test_is_thrown_away(world, monkeypatch):
+    weak = [{"line": 3, "was": ">= 500", "now": ">= 499",
+             "code": SHOP.replace("> 500", ">= 499")}]
+    monkeypatch.setattr(rednose, "ways_to_break", lambda *a: weak)
+    case = world(RED, FIX, PASSES)
+    assert case["status"] == "fixed" and not case["proof"]["sabotage"][0]["caught"]
+    assert "ships_free(500)" in case["proof"]["test_code"]
 
 
 def test_evidence_goes_to_box(world):

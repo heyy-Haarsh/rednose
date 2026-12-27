@@ -1,6 +1,6 @@
 # Red Nose
 
-**A bug report goes in. A failing test comes out, then a fix that makes it pass.** Red Nose runs both before it says a word, on its own Fly.io Sprite, inside an extremely ugly sweater.
+**A bug report goes in. A failing test comes out, then a fix that makes it pass.** Then it tries to break its own fix. It all happens on its own Fly.io Sprite, inside an extremely ugly sweater.
 
 Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas).
 
@@ -11,6 +11,8 @@ Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas).
 3. **Sees it fail.** The test has to fail on an assertion, twice in a row. Tests that pass, crash or flake are thrown away and tried again.
 4. **Writes a fix.** The AI changes one existing file.
 5. **Sees it pass.** The new test and the rest of the suite must all pass.
+
+6. **Tries to break it.** It damages its own fix in up to 8 small ways, such as turning `>=` into `>`, and reruns the tests each time. If a break slips through, it writes a stronger test, which must still fail on the old code and pass on the new.
 
 It then comments on the issue with the evidence, opens a **draft** pull request, and files a dated copy of the evidence in Box if that connector is allowed. It never merges anything. If the report isn't a bug, it says why.
 

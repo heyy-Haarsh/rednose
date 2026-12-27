@@ -89,6 +89,13 @@ a.button { text-decoration: none; }
 pre { font: 400 .78rem/1.65 "Martian Mono", monospace; margin: 10px 0 0; padding: 16px; overflow-x: auto; background: #eef1eb; border-left: 7px solid var(--edge, #9aa89f); max-height: 420px; tab-size: 4; }
 .red { --edge: var(--berry); } .green { --edge: var(--mint); }
 pre .add { background: #c2f0d5; display: inline-block; min-width: 100%; } pre .del { background: #ffd0d6; display: inline-block; min-width: 100%; }
+.sabotage { grid-column: 1 / -1; }
+.sabotage ul { list-style: none; padding: 0; margin: 12px 0 0; }
+.sabotage li { display: grid; grid-template-columns: 5.2rem 1fr auto; gap: 4px 12px; align-items: baseline; padding: 11px 14px; border-left: 7px solid var(--mint); background: #eef1eb; margin-bottom: 5px; }
+.sabotage .missed { border-color: var(--gold); background: #fff3cf; }
+.sabotage .caught strong { color: #0b6b3d; } .sabotage .missed strong { color: #7a5200; }
+.sabotage code { font: 400 .78rem/1.7 "Martian Mono", monospace; overflow-wrap: anywhere; min-width: 0; }
+.sabotage del { background: #ffd0d6; } .sabotage ins { background: #e5d8ff; text-decoration: none; } .sabotage del, .sabotage ins { padding: 2px 6px; }
 .care { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 18px 24px; padding: 26px 0 0; margin: 34px 0 0; border-top: 2px solid var(--ink); }
 .care li { display: flex; gap: 12px; align-items: center; line-height: 1.25; font-weight: 650; }
 .care svg { flex: none; width: 42px; height: 42px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
@@ -101,6 +108,9 @@ footer { background: var(--pine-deep); padding: 30px 24px; } footer p { max-widt
 @media (max-width: 760px) {
   main { padding: 0 16px 56px; }
   .intro, .proof { grid-template-columns: 1fr; }
-  .lights li { font-size: .84rem; }
+  .lights { gap: 4px; }
+  .lights li { font-size: .78rem; }
+  .sabotage li { grid-template-columns: 1fr auto; }
+  .sabotage code { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (prefers-reduced-motion: reduce) { .lights li.now .bulb { animation: none; } }

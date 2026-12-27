@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const STAGES = [["read", "Read the bug", "#ffc21f"], ["test", "Write a test", "#38b6ff"], ["red", "See it fail", "#ff2440"],
-  ["fix", "Write a fix", "#ff5fa2"], ["green", "See it pass", "#1fe08a"]];
+  ["fix", "Write a fix", "#ff5fa2"], ["green", "See it pass", "#1fe08a"], ["sabotage", "Try to break it", "#b28bff"]];
 const STATUS = { running: ["Working on it", "#ffc21f"], fixed: ["Fixed", "#6fe3a6"], reproduced: ["Reproduced, no fix yet", "#ff93a1"],
   not_reproduced: ["Not reproduced", "#dfe5df"], error: ["Stopped", "#ffb37a"] };
 const CARE = {
@@ -21,15 +21,16 @@ const link = (href, text) => /^https:\/\//.test(href || "") ? el("a", { href, te
 // What the page should show after the first `count` events of a case
 function moment(item, count) {
   const events = item.events.slice(0, count), done = count >= item.events.length && item.status !== "running";
-  const ok = stage => events.some(e => e.stage === stage && e.kind === "ok");
   const last = [...events].reverse().find(e => STAGES.some(s => s[0] === e.stage));
-  return { events, done, red: ok("red"), green: ok("green"), now: done ? null : last?.stage,
+  const ok = stage => events.some(e => e.stage === stage && e.kind === "ok");
+  return { events, done, broke: !!item.proof.sabotage, red: ok("red"), green: ok("green"), now: done ? null : last?.stage,
     reached: last ? STAGES.findIndex(s => s[0] === last.stage) : -1 };
 }
 
 function drawLights(m) {
-  $("lights").replaceChildren(...STAGES.map(([id, name, glow], i) => {
-    const passed = id === "red" ? m?.red : id === "green" ? m?.green : m && i < m.reached;
+  const stages = STAGES.filter(s => s[0] !== "sabotage" || !m?.done || m.broke); // older runs never tried
+  $("lights").replaceChildren(...stages.map(([id, name, glow], i) => {
+    const passed = id === "red" ? m?.red : id === "green" ? m?.green : m && (i < m.reached || m.done && i === m.reached);
     const li = el("li", { className: (passed || m?.now === id ? "lit " : "") + (m?.now === id ? "now" : "") },
       el("span", { className: "bulb" }), name);
     if (m?.now === id) li.setAttribute("aria-current", "step");
@@ -53,6 +54,10 @@ const panel = (kind, title, note, ...body) => el("section", { className: kind },
 function verdict(item, m) {
   const p = item.proof;
   if (!m.done) return m.events.at(-1)?.text + "…";
+  if (item.status === "fixed" && p.sabotage) {
+    const caught = p.sabotage.filter(b => b.caught).length, all = p.sabotage.length;
+    return `The new test failed before the fix and passes after it. Then Red Nose broke the fix ${all} ways, and the tests caught ${caught === all ? "every one" : caught}.`;
+  }
   if (item.status === "fixed") return "The new test failed before the fix and passes after it. The rest of the suite still passes.";
   if (item.status === "reproduced") return "The bug is real: the test below fails. No fix passed every test, so this one needs a person.";
   if (item.status === "not_reproduced") return p.reason || "No test would fail for this report. Exact inputs and results would help.";
@@ -67,6 +72,10 @@ function drawLabel(item, m) {
   if (m.green && p.fix_diff) parts.push(
     panel("green", "The fix", `The change, in ${p.fix_file}.`, code(p.fix_diff, true)),
     panel("green", "After the fix", "The whole suite, including the new test.", code(p.green_log)));
+  if (m.done && p.sabotage) parts.push(el("section", { className: "sabotage" }, el("h3", { textContent: "Breaking its own fix" }),
+    el("p", { textContent: "A test that never complains proves nothing. Each line is damage done on purpose, and whether the tests noticed." + (p.strengthened ? " Some got past at first, so Red Nose made its test stronger." : "") }),
+    el("ul", {}, ...p.sabotage.map(b => el("li", { className: b.caught ? "caught" : "missed" }, el("strong", { textContent: b.caught ? "Caught" : "Missed" }),
+      el("code", {}, el("del", { textContent: b.was }), " ", el("ins", { textContent: b.now })), el("span", { textContent: `line ${b.line}` }))))));
   if (m.done) {
     if (m.red) care.push(["twice", "Failed twice before it counted"]);
     if (p.offline && m.red) care.push(["net", "Tests ran with the network off"]);
@@ -112,13 +121,13 @@ function draw() {
   shown = key;
   const m = moment(item, count);
   $("tags").replaceChildren(...state.cases.map(c => {
-    const [text, color] = STATUS[c.status], b = el("button", { type: "button", onclick: () => { stopReplay(); chosen = c.number; draw(); } },
+    const [text, color] = c.proof.reason ? ["Not a bug", STATUS.not_reproduced[1]] : STATUS[c.status], b = el("button", { type: "button", onclick: () => { stopReplay(); chosen = c.number; draw(); } },
       el("span", { textContent: `Issue ${c.number}: ${text.toLowerCase()}` }), c.title);
     b.setAttribute("aria-current", c === item); b.style.setProperty("--tag", color);
     return b;
   }));
   drawLights(m); drawLabel(item, m);
-  Knit.show(m.green ? "green" : m.red ? "red" : "off", m.done ? 1 : [.12, .3, .56, .74, .92][Math.max(0, m.reached)]);
+  Knit.show(m.now === "sabotage" ? "scared" : m.green ? "green" : m.red ? "red" : "off", m.done ? 1 : [.12, .3, .5, .68, .84, .95][Math.max(0, m.reached)]);
   $("replay").hidden = item.status === "running";
   $("replay").textContent = replay ? "Stop replay" : "Replay this run";
 }
@@ -134,7 +143,7 @@ $("replay").onclick = () => {
     if (replay.count >= at.length) { stopReplay(); shown = ""; draw(); return honk(); }
     // Real pauses, squeezed so a run takes seconds rather than minutes
     const gap = (at[replay.count].t - at[replay.count - 1].t) * 250;
-    replay.timer = setTimeout(() => { replay.count++; draw(); next(); }, Math.min(2200, Math.max(1100, gap)));
+    replay.timer = setTimeout(() => { replay.count++; draw(); next(); }, at[replay.count].stage === "sabotage" ? 650 : Math.min(2200, Math.max(1100, gap)));
   };
   draw(); next();
 };

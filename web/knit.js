@@ -14,6 +14,7 @@ const Knit = (() => {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const RADIUS = 5.2, BUG_H = 57;
   let cell, cols, rows, dpr, bug, words, stitches = {}, drawn = [];
+  let blink = false;
   let look = { nose: "red", knitted: 1 }, target = 1;
 
   function shade(hex, by) {
@@ -79,7 +80,7 @@ const Knit = (() => {
     const by = y - bug.y, b = by >= 0 && by <= BUG_H ? beetle(x - bug.x, by) : null;
     if (b) {
       if (by > look.knitted * BUG_H) return C.loose;
-      return b === "nose" ? { off: C.dull, red: C.berry, green: C.mint }[look.nose] : b;
+      return b === "nose" ? { off: C.dull, red: C.berry, green: C.mint, scared: blink ? C.berry : C.mint }[look.nose] : b;
     }
     if (letters(x, y)) return C.wool;
     if (letters(x - 1, y - 1)) return C.deep;
@@ -97,7 +98,7 @@ const Knit = (() => {
   function layout() {
     const width = canvas.parentElement.clientWidth, wide = width > 860;
     dpr = Math.min(devicePixelRatio || 1, 2);
-    const w = wide ? Math.max(9, width / 150) : width / 64;
+    const w = width / (wide ? 150 : 64);
     cell = { w, h: w * .84 }; cols = Math.ceil(width / w); stitches = {};
     if (wide) {
       rows = BAND_H + 70;
@@ -121,6 +122,8 @@ const Knit = (() => {
     look.knitted += gap > 0 ? Math.min(gap, .009) : gap; // it unravels at once, then knits
     paint(); frame = requestAnimationFrame(step);
   }
+  // While its fix is being sabotaged, the nose can't settle on a colour.
+  if (!still) setInterval(() => { if (look.nose === "scared") { blink = !blink; paint(); } }, 450);
   let timer;
   addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(layout, 120); });
   layout();

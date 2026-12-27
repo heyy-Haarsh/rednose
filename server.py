@@ -14,7 +14,7 @@ import rednose
 
 HERE = Path(__file__).resolve().parent
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-         "/knit.js": ("knit.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
+         "/knit.js": ("knit.js", "text/javascript"), "/style.css": ("style.css", "text/css"), "/og.png": ("og.png", "image/png"),
          "/fonts/archivo.woff2": ("fonts/archivo.woff2", "font/woff2"),
          "/fonts/martian-mono.woff2": ("fonts/martian-mono.woff2", "font/woff2")}
 CSP = ("default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' blob: data:; "
@@ -109,7 +109,7 @@ class Page(BaseHTTPRequestHandler):
             key = ""
         given = self.headers.get("X-Rednose-Key", "")
         if not key or not hmac.compare_digest(key.encode(), given.encode()):
-            return self.reply(403, {"error": "That key isn't right."})
+            return self.reply(403, {"error": "That isn't the key. On your Sprite, run: cat ~/.rednose/key"})
         try:
             size = int(self.headers.get("Content-Length", 0))
             number = int(json.loads(self.rfile.read(min(size, 1000)))["issue"])
