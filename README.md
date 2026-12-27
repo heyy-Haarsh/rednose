@@ -50,7 +50,7 @@ fly sprites automations create -o YOUR_ORG rednose night-shift \
 ## Safety
 
 - Issues from people outside the project are ignored unless someone with access adds the `rednose` label.
-- The AI has no tools when it's Claude, and a read-only sandbox when it's Codex.
+- The AI has no tools, connected apps or permission bypass when it's Claude, and a read-only sandbox when it's Codex.
 - AI-written code can't import outside the project and a short safe list, or use calls such as `open` and `eval`.
 - Tests run with a clean environment and, where the Sprite allows it, no network. The page shows this for each run.
 - Even so, it runs the repo's own code. Only point it at repos you trust.

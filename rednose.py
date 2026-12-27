@@ -54,7 +54,7 @@ def setting(name, default):
 
 
 REPO = setting("REPO", "heyy-Haarsh/rednose-demo")
-AI_CMD = setting("AI_CMD", 'claude -p --tools ""')
+AI_CMD = setting("AI_CMD", 'claude -p --tools "" --strict-mcp-config --permission-mode default')
 GATEWAY = setting("GATEWAY", "http://sprite.internal/v1/gateway")
 CLONE_URL = setting("CLONE_URL", f"https://github.com/{REPO}.git")
 
