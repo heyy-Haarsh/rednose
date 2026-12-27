@@ -4,6 +4,7 @@ const STAGES = [["read", "Read the bug", "#ffc21f"], ["test", "Write a test", "#
 const STATUS = { running: ["Working on it", "#ffc21f"], fixed: ["Fixed", "#6fe3a6"], reproduced: ["Reproduced, no fix yet", "#ff93a1"],
   not_reproduced: ["Not reproduced", "#dfe5df"], error: ["Stopped", "#ffb37a"] };
 const CARE = {
+  copies: '<path d="M14 5h22v24H14z"/><path d="M28 29v8H6V13h8"/>',
   box: '<path d="M5 13h32v22H5zM5 13l5-7h22l5 7M16 20h10"/>',
   net: '<path d="M4 14h34l-5 20H9z"/><path d="M4 14q4 4 8.500 0t8.500 0 8.500 0 8.500 0M8 38 34 6"/>',
   twice: '<circle cx="21" cy="21" r="15"/><path d="M14 21h0M28 21h0" stroke-width="6"/>',
@@ -102,6 +103,7 @@ function drawLabel(item, m) {
   if (m.done) {
     if (m.red) care.push(["twice", "Failed twice before it counted"]);
     if (p.offline && m.red) care.push(["net", "Tests ran with the network off"]);
+    if (m.done && p.clean_copies) care.push(["copies", `${p.clean_copies} test runs, each in a brand-new copy`]);
     if (m.done && p.receipt_sha256) care.push(["box", `Receipt in Box, SHA-256 starts ${p.receipt_sha256.slice(0, 8)}`]);
     if (m.green) care.push(["suite", "Whole suite passes"]);
     if (p.pull_url) care.push(["hand", "Draft only: a person merges it"]);
@@ -137,7 +139,13 @@ function drawChecks() {
   if (!c) return;
   $("checked-at").textContent = `The server tried each of these at ${new Date(c.at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, rather than taking them on trust.`;
   $("check-list").replaceChildren(...CHECKS.filter(([id]) => id in c).map(([id, good, bad]) =>
-    el("li", { className: c[id] ? "good" : "not" }, el("strong", { textContent: c[id] ? "Pass" : "Fail" }), c[id] ? good : bad)));
+    c[id] === null ? el("li", { className: "unsure" }, el("strong", { textContent: "Unsure" }), `${good}: no answer, so this isn't confirmed`)
+      : el("li", { className: c[id] ? "good" : "not" }, el("strong", { textContent: c[id] ? "Pass" : "Fail" }), c[id] ? good : bad)));
+  const probes = c.probes || [];
+  $("probe-title").hidden = !probes.length;
+  $("probe-list").replaceChildren(...probes.map(p => el("li", { className: p.got === p.want ? "good" : "not" },
+    el("strong", { textContent: p.got ?? "None" }), el("span", {}, el("b", { textContent: p.who === "box" ? "Box " : "GitHub " }), el("code", { textContent: p.ask }),
+      el("small", { textContent: p.got === 200 ? "Allowed, because Red Nose needs it." : p.got === 403 ? `Refused. ${p.said || ""}` : p.got ? `Expected ${p.want}. ${p.said || ""}` : "No answer." })))));
 }
 
 function draw() {
@@ -218,6 +226,20 @@ function honk() {
   }
 }
 $("nose").onclick = () => { audio ??= new AudioContext(); audio.resume(); honk(); };
+
+$("recheck").onclick = async e => {
+  e.target.disabled = true; e.target.textContent = "Checking…";
+  const before = state.checks?.at;
+  try {
+    await fetch("api/check", { method: "POST" });
+    for (let i = 0; i < 15 && state.checks?.at === before; i++) {
+      await new Promise(done => setTimeout(done, 1000));
+      state = await (await fetch("api/state")).json();
+    }
+    drawChecks();
+  } catch {}
+  e.target.disabled = false; e.target.textContent = "Check again now";
+};
 
 $("tacky").onclick = e => {
   tacky = !tacky;

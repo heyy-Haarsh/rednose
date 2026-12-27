@@ -1,0 +1,19 @@
+{
+  "commit": "b0ab0d4fefefe3629d2fb35c4ad3ee0164206b63",
+  "cases": [
+    {"id": 1, "kind": "bug", "hidden": "shipping.py", "title": "Charged shipping on an order of exactly Rs 500",
+     "body": "The shop says orders of Rs 500 or more ship free. My order came to exactly Rs 500 and I was still charged Rs 49 for shipping."},
+    {"id": 2, "kind": "bug", "hidden": "split.py", "title": "Splitting a bill loses money",
+     "body": "Three of us split a bill of 100 paise and the shares came to 33 each. That's 99, so one paisa went missing. The shares should add up to the full bill."},
+    {"id": 3, "kind": "bug", "hidden": "coupon.py", "title": "Coupon codes only work in capitals",
+     "body": "I typed sleigh10 at the checkout and paid full price. The coupon checker also said the code isn't real. SLEIGH10 works in both places."},
+    {"id": 4, "kind": "bug", "hidden": "delivery.py", "title": "10 km delivery takes 3 days instead of 1",
+     "body": "I live exactly 10 km away. The shop says up to 10 km takes 1 day, but I was told 3."},
+    {"id": 5, "kind": "false alarm", "title": "Order of Rs 499 should ship free",
+     "body": "I spent Rs 499 and was charged Rs 49 for shipping. Free shipping should have applied."},
+    {"id": 6, "kind": "false alarm", "title": "Delivery to 60 km takes a whole week",
+     "body": "I live 60 km away and was told 7 days. My friend at 45 km gets it in 3, so mine should be 3 as well."},
+    {"id": 7, "kind": "false alarm", "title": "FREESTUFF coupon does nothing",
+     "body": "I entered FREESTUFF at the checkout and still paid full price. Coupons are broken."}
+  ]
+}

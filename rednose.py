@@ -75,7 +75,8 @@ class Problem(Exception):
 class Case:
     """Everything known about one run, saved after each step so the page is live."""
 
-    def __init__(self, issue, dry_run=False):
+    def __init__(self, issue, dry_run=False, folder=None):
+        self.folder = folder
         self.data = {
             "number": issue["number"], "title": issue["title"],
             "url": issue.get("html_url"), "body": (issue.get("body") or "")[:2000],
@@ -98,14 +99,21 @@ class Case:
         self.data.update(status=status, finished=time.time())
         self.save()
 
+    def reject(self, stage, why):
+        """Say why something was thrown away, and keep it for the receipt."""
+        why = why.splitlines()[0]
+        self.data["proof"].setdefault("thrown_away", []).append(why)
+        self.log(stage, f"Thrown away: {why}", "bad")
+
     def keep(self):
         """Remember a finished run, so a later one that stops can't lose it."""
         GOOD.mkdir(parents=True, exist_ok=True)
         (GOOD / f"{self.data['number']}.json").write_text(json.dumps(self.data))
 
     def save(self):
-        CASES.mkdir(parents=True, exist_ok=True)
-        path = CASES / f"{self.data['number']}.json"
+        folder = self.folder or CASES
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{self.data['number']}.json"
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data))
         tmp.replace(path)
@@ -362,25 +370,51 @@ def imports_of(code):
 
 # ------------------------------------------------------------------ running tests
 
-def python_files(repo_dir):
-    return [p for p in sorted(repo_dir.rglob("*.py"))
-            if ".git" not in p.parts and not p.is_symlink()]
+class Project:
+    """A project held in memory, so that every test run can have a brand-new copy.
+
+    Nothing a test does to its folder can reach the next run, or this process.
+    """
+
+    def __init__(self, folder):
+        self.runs, self.files, self.modes = 0, {}, {}
+        for path in sorted(folder.rglob("*")):
+            where = path.relative_to(folder)
+            if ".git" in where.parts or path.is_symlink() or not path.is_file():
+                continue
+            self.files[where.as_posix()] = path.read_bytes()
+            self.modes[where.as_posix()] = path.stat().st_mode & 0o777
+
+    def python(self):
+        return {where: data.decode(errors="replace") for where, data in self.files.items()
+                if where.endswith(".py")}
+
+    def modules(self):
+        return {where.split("/")[0].removesuffix(".py") for where in self.python()}
+
+    def source(self):
+        parts, size = [], 0
+        for where, text in self.python().items():
+            if size + len(text) > MAX_SOURCE:
+                break
+            size += len(text)
+            parts.append(f"=== {where} ===\n{text}")
+        return "\n\n".join(parts)
+
+    def run(self, cage, changes, *targets, limit=60):
+        """Run the tests in a new copy with some files changed, then delete it."""
+        self.runs += 1
+        with tempfile.TemporaryDirectory() as tmp:
+            for where, data in {**self.files, **changes}.items():
+                path = Path(tmp) / where
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data.encode() if isinstance(data, str) else data)
+                if where in self.modes:
+                    path.chmod(self.modes[where])
+            return run_tests(tmp, cage, *targets, limit=limit)
 
 
-def read_source(repo_dir):
-    parts, size = [], 0
-    for path in python_files(repo_dir):
-        text = path.read_text(errors="replace")
-        if size + len(text) > MAX_SOURCE:
-            break
-        size += len(text)
-        parts.append(f"=== {path.relative_to(repo_dir)} ===\n{text}")
-    return "\n\n".join(parts)
-
-
-def module_names(repo_dir):
-    return {p.stem if p.parent == repo_dir else p.relative_to(repo_dir).parts[0]
-            for p in python_files(repo_dir)}
+FAILED_ASSERT = re.compile(r"^E\s+(assert|AssertionError|Failed)", re.M)
 
 
 HIDE = """for d in "$1/.claude" "$1/.codex" "$1/.gemini" "$1/.config" "$2"; do
@@ -461,10 +495,10 @@ def run_tests(repo_dir, prefix, *targets, limit=60):
 
 # ----------------------------------------------------------------------- the work
 
-def write_red_test(case, issue, repo_dir, prefix):
+def write_red_test(case, issue, project, cage):
     name = f"test_rednose_issue_{issue['number']}.py"
-    prompt, feedback = test_prompt(issue, read_source(repo_dir)), ""
-    allowed = SAFE_IMPORTS | module_names(repo_dir)
+    prompt, feedback = test_prompt(issue, project.source()), ""
+    allowed = SAFE_IMPORTS | project.modules()
     for attempt in range(1, MAX_TRIES + 1):
         case.log("test", f"Writing a test, attempt {attempt} of {MAX_TRIES}")
         reply = ask_ai(prompt + feedback)
@@ -479,12 +513,11 @@ def write_red_test(case, issue, repo_dir, prefix):
         else:
             why = guard(code, allowed)
         if not why:
-            (repo_dir / name).write_text(code)
             case.log("red", "Running the test on the current code")
-            status, log = run_tests(repo_dir, prefix, name)
+            status, log = project.run(cage, {name: code}, name)
             # pytest exits with 1 only when tests ran and failed.
-            if status == 1 and re.search(r"^E\s+(assert|AssertionError|Failed)", log, re.M):
-                again, second = run_tests(repo_dir, prefix, name)
+            if status == 1 and FAILED_ASSERT.search(log):
+                again, second = project.run(cage, {name: code}, name)
                 if again == 1:
                     case.prove(test_name=name, test_code=code, red_log=log, red_log_2=second)
                     case.log("red", "The test fails, twice in a row. Bug reproduced", "ok")
@@ -494,37 +527,34 @@ def write_red_test(case, issue, repo_dir, prefix):
                 why = "The test passed, so it doesn't show the bug."
             else:
                 why = f"The test has to fail on an assertion. Output:\n{log}"
-        case.log("test", why.splitlines()[0], "bad")
+        case.reject("test", why)
         feedback = f"\nYour last attempt was rejected:\n{why}\nTry again.\n"
     return None
 
 
-def write_fix(case, issue, repo_dir, prefix, red):
+def write_fix(case, issue, project, cage, red):
+    """Returns the changed files, or None."""
     name, test, log = red
-    prompt, feedback = fix_prompt(issue, read_source(repo_dir), test, log), ""
-    fixable = {str(p.relative_to(repo_dir)): p for p in python_files(repo_dir)
-               if not p.name.startswith("test_") and p.name != "conftest.py"}
+    prompt, feedback = fix_prompt(issue, project.source(), test, log), ""
+    fixable = {where: text for where, text in project.python().items()
+               if not where.split("/")[-1].startswith("test_")
+               and where.split("/")[-1] != "conftest.py"}
     for attempt in range(1, MAX_TRIES + 1):
         case.log("fix", f"Writing a fix, attempt {attempt} of {MAX_TRIES}")
         files, why = read_fix(ask_ai(prompt + feedback), fixable)
         if not why:
-            originals = {where: fixable[where].read_text() for where in files}
-            for where, code in files.items():
-                fixable[where].write_text(code)
             count = "" if len(files) == 1 else f" ({len(files)} files changed)"
             case.log("green", f"Running the whole test suite on the fixed code{count}")
-            status, out = run_tests(repo_dir, prefix)
+            status, out = project.run(cage, {**files, name: test})
             if status == 0:
                 diff = "".join("".join(difflib.unified_diff(
-                    originals[where].splitlines(True), code.splitlines(True),
+                    fixable[where].splitlines(True), code.splitlines(True),
                     f"a/{where}", f"b/{where}")) for where, code in files.items())
                 case.prove(fix_files=list(files), fix_diff=diff, green_log=out)
                 case.log("green", "Every test passes, including the new one", "ok")
-                return files, originals
-            for where, text in originals.items():
-                fixable[where].write_text(text)
+                return files
             why = f"Some tests still fail with that fix. Output:\n{out}"
-        case.log("fix", why.splitlines()[0], "bad")
+        case.reject("fix", why)
         feedback = f"\nYour last attempt was rejected:\n{why}\nTry again.\n"
     return None
 
@@ -537,7 +567,7 @@ def read_fix(reply, fixable):
     for where, code in found:
         if where not in fixable:
             return {}, f"{where} isn't an existing file you may change."
-        code, original = code.strip() + "\n", fixable[where].read_text()
+        code, original = code.strip() + "\n", fixable[where]
         why = guard(code, imports_of(original) | {p.split("/")[0].removesuffix(".py")
                                                   for p in fixable}, original)
         if why:
@@ -608,15 +638,10 @@ def ways_to_break(original, fixed):
     return ranked[:MAX_BREAKS]
 
 
-def try_breaks(repo_dir, prefix, files, ways, on_result=lambda way: None):
+def try_breaks(project, cage, changes, ways, on_result=lambda way: None):
     results = []
     for way in ways:
-        path = repo_dir / way["file"]
-        try:
-            path.write_text(way["code"])
-            status, out = run_tests(repo_dir, prefix, limit=15)
-        finally:
-            path.write_text(files[way["file"]])
+        status, out = project.run(cage, {**changes, way["file"]: way["code"]}, limit=15)
         by = re.findall(r"^(?:FAILED|ERROR) (\S+)", out, re.M)[:3]
         results.append({k: way[k] for k in ("file", "line", "was", "now")}
                        | {"caught": status != 0, "by": by or (["took too long"] if status is None else [])})
@@ -657,13 +682,12 @@ Rules:
 """
 
 
-def sabotage(case, issue, repo_dir, prefix, files, originals, test):
+def sabotage(case, issue, project, cage, files, test):
     """Break the fix on purpose. If the tests don't notice, make them stronger.
 
     Returns the test to keep.
     """
-    name = case.data["proof"]["test_name"]
-    test_path = repo_dir / name
+    name, originals = case.data["proof"]["test_name"], project.python()
     ways = plan_breaks(originals, files)
     if not ways:
         return test
@@ -673,39 +697,40 @@ def sabotage(case, issue, repo_dir, prefix, files, originals, test):
         case.log("sabotage", ("Caught " if way["caught"] else "Missed ") + did,
                  "ok" if way["caught"] else "bad")
 
-    def put(contents):
-        for where, text in contents.items():
-            (repo_dir / where).write_text(text)
-
     case.log("sabotage", f"Breaking its own fix in {len(ways)} ways to see if the tests notice")
-    results = try_breaks(repo_dir, prefix, files, ways, tell)
+    results = try_breaks(project, cage, {**files, name: test}, ways, tell)
     missed = [r for r in results if not r["caught"]]
     if missed:
+        case.prove(slipped_past=len(missed))
         case.log("sabotage", "Some breaks slipped through, so the test needs to be stronger")
         try:
             better = code_block(ask_ai(stronger_prompt(
                 issue, "\n\n".join(f"=== {w} ===\n{c}" for w, c in files.items()), test, missed)))
-        except Problem:
-            better = None
-        if better and not guard(better, SAFE_IMPORTS | module_names(repo_dir)):
-            test_path.write_text(better)
-            passes, green = run_tests(repo_dir, prefix)
-            put(originals)
-            fails, red = run_tests(repo_dir, prefix, name)
-            again, red_2 = run_tests(repo_dir, prefix, name)
-            put(files)
-            if (passes == 0 and fails == again == 1
-                    and re.search(r"^E\s+(assert|AssertionError|Failed)", red, re.M)):
-                retried = try_breaks(repo_dir, prefix, files, ways)
-                if sum(r["caught"] for r in retried) > sum(r["caught"] for r in results):
-                    for first, second in zip(results, retried):
-                        second["rescued"] = second["caught"] and not first["caught"]
-                    results = retried
-                    case.prove(test_code=better, weak_test=test, red_log=red, red_log_2=red_2,
-                               green_log=green, strengthened=True)
-                    case.log("sabotage", "The stronger test catches more of them", "ok")
-                    test = better
-        test_path.write_text(test)
+            why = (guard(better, SAFE_IMPORTS | project.modules()) if better
+                   else "There was no stronger test in the reply.")
+        except Problem as err:
+            better, why = None, str(err)
+        if not why:
+            passes, green = project.run(cage, {**files, name: better})
+            fails, red = project.run(cage, {name: better}, name)
+            again, red_2 = project.run(cage, {name: better}, name)
+            if passes != 0:
+                why = "The stronger test fails on the fixed code."
+            elif not (fails == again == 1 and FAILED_ASSERT.search(red)):
+                why = "The stronger test no longer shows the bug."
+        if not why:
+            retried = try_breaks(project, cage, {**files, name: better}, ways)
+            if sum(r["caught"] for r in retried) > sum(r["caught"] for r in results):
+                for first, second in zip(results, retried):
+                    second["rescued"] = second["caught"] and not first["caught"]
+                results, test = retried, better
+                case.prove(test_code=better, red_log=red, red_log_2=red_2, green_log=green,
+                           weak_test=case.data["proof"]["test_code"], strengthened=True)
+                case.log("sabotage", "The stronger test catches more of them", "ok")
+            else:
+                why = "The stronger test caught no more breaks than the first."
+        if why:
+            case.reject("sabotage", why)
     caught = sum(r["caught"] for r in results)
     case.prove(sabotage=results)
     case.log("sabotage", f"The tests catch {caught} of {len(results)} breaks",
@@ -784,6 +809,7 @@ def receipt(case, pull=None):
                         f"| Started | {when} |",
                         f"| Tests ran without a network | {yes[bool(proof.get('offline'))]} |",
                         f"| AI logins hidden from tests | {yes[bool(proof.get('logins_hidden'))]} |",
+                        f"| Test runs, each in a brand-new copy | {proof.get('clean_copies', 0)} |",
                         f"| Draft pull request | {pull or 'none'} |"])]
     if proof.get("reason"):
         parts.append(f"## Why it isn't a bug\n\n{proof['reason']}")
@@ -800,6 +826,9 @@ def receipt(case, pull=None):
         parts.append("## Breaking the fix on purpose\n\n" + "\n".join(
             ["| # | File | Line | Fixed code | Broken into | Outcome |",
              "| --- | --- | --- | --- | --- | --- |", *rows]))
+    if proof.get("thrown_away"):
+        parts.append("## Thrown away along the way\n\n"
+                     + "\n".join(f"- {why}" for why in proof["thrown_away"]))
     steps = "\n".join(f"- {e['t']:.1f} s: {e['text']}" for e in data["events"])
     return "\n\n".join([*parts, f"## Everything it did\n\n{steps}"]) + "\n"
 
@@ -819,6 +848,29 @@ def archive(case, pull):
         case.log("file", f"Couldn't file the receipt in Box: {err}", "bad")
 
 
+def investigate(case, issue, project):
+    """All six stages. Returns (red test or None, fixed files or None, test to keep)."""
+    cage = sandbox()
+    case.prove(**probe_sandbox(cage))
+    red = write_red_test(case, issue, project, cage)
+    files = write_fix(case, issue, project, cage, red) if red else None
+    test = sabotage(case, issue, project, cage, files, red[1]) if files else None
+    case.prove(clean_copies=project.runs)
+    return red, files, test
+
+
+def clone(repo_dir, commit=None):
+    """Returns the commit that was cloned."""
+    depth = [] if commit else ["--depth", "1"]
+    for command in ([["git", "clone", "-q", *depth, CLONE_URL, str(repo_dir)]]
+                    + ([["git", "-C", str(repo_dir), "checkout", "-q", commit]] if commit else [])):
+        done = subprocess.run(command, capture_output=True, text=True)
+        if done.returncode:
+            raise Problem(f"Couldn't clone the repo: {done.stderr[-300:]}")
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True,
+                          text=True, check=True).stdout.strip()
+
+
 def work_on(number, dry_run=False):
     github = GitHub()
     issue = github.get(f"/issues/{int(number)}")
@@ -832,24 +884,13 @@ def work_on(number, dry_run=False):
         case.log("read", f"Reading issue {number}")
         with tempfile.TemporaryDirectory() as tmp:
             repo_dir = Path(tmp) / "repo"
-            cloned = subprocess.run(["git", "clone", "-q", "--depth", "1", CLONE_URL,
-                                     str(repo_dir)], capture_output=True, text=True)
-            if cloned.returncode:
-                raise Problem(f"Couldn't clone the repo: {cloned.stderr[-300:]}")
-            case.log("read", f"Cloned {REPO}", "ok")
-            case.data["commit"] = subprocess.run(
-                ["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True,
-                text=True, check=True).stdout.strip()
-            prefix = sandbox()
-            case.prove(**probe_sandbox(prefix))
-            red = write_red_test(case, issue, repo_dir, prefix)
-            fix = write_fix(case, issue, repo_dir, prefix, red) if red else None
-            if fix:
-                files, originals = fix
-                test = sabotage(case, issue, repo_dir, prefix, files, originals, red[1])
+            case.data["commit"] = clone(repo_dir)
+            project = Project(repo_dir)
+        case.log("read", f"Cloned {REPO}", "ok")
+        red, files, test = investigate(case, issue, project)
         pull = None
         if not dry_run:
-            if fix:
+            if files:
                 body = f"Fixes #{number}\n\n"
                 opened = github.draft(number, issue["title"], body + report(case),
                                       {**files, red[0]: test}, case.data["commit"])
@@ -862,7 +903,7 @@ def work_on(number, dry_run=False):
                 github.patch(f"/pulls/{opened['number']}", {"body": body + report(case)})
             posted = github.comment(number, report(case, pull))
             case.prove(comment_url=posted["html_url"])
-        case.finish("fixed" if fix else "reproduced" if red else "not_reproduced")
+        case.finish("fixed" if files else "reproduced" if red else "not_reproduced")
         if not dry_run:
             case.keep()
     except Exception as err:

@@ -60,7 +60,7 @@ Give an issue the `try-me` label and anyone can run it from the page without the
 - **Strangers:** issues from outside the project are ignored unless someone with access adds the `rednose` label.
 - **The AI** has no tools, connected apps or permission bypass when it's Claude, and a read-only sandbox when it's Codex.
 - **AI-written code** can't import outside the project and a short safe list, or use calls such as `open` and `eval`.
-- **Test runs** get a clean environment. Where the Sprite allows it, they also have no network and can't see the AI logins.
+- **Test runs** each get a brand-new copy of the project, deleted afterwards, so nothing carries over. They also get a clean environment. Where the Sprite allows it, they have no network and can't see the AI logins.
 - **The page checks itself.** Every 10 minutes the server tries to do what should be impossible, such as reaching the network from a test run or reading your GitHub account, and shows what really happened.
 
 The GitHub and Box logins are never on the Sprite. The AI login is. Red Nose also runs the repo's own code, so only point it at repos you trust.
@@ -72,6 +72,16 @@ By default the GitHub connector can reach every repo you can. In `policies/`, `g
 ```bash
 fly sprites api /v1/oauth/connections/CONNECTION_ID -X PUT -H "Content-Type: application/json" -d @policies/github.json
 ```
+
+## Benchmark
+
+`bench/` holds four bugs and three false alarms. Each fix is graded by a hidden test that Red Nose never sees, and nothing is posted anywhere.
+
+```bash
+.venv/bin/python bench/run.py 3
+```
+
+That runs every case three times and prints a table. Every run counts, including the bad ones.
 
 ## Tests
 

@@ -251,7 +251,7 @@ def test_a_draft_with_human_commits_is_left_alone(world):
 
 
 def test_fixes_can_span_files_but_not_too_many():
-    here = {f"{n}.py": type("P", (), {"read_text": lambda self: "x = 1\n"})() for n in "abcd"}
+    here = {f"{n}.py": "x = 1\n" for n in "abcd"}
     reply = lambda names: "\n".join(f"FILE: {n}.py\n```python\nx = 2\n```" for n in names)
     assert list(rednose.read_fix(reply("ab"), here)[0]) == ["a.py", "b.py"]
     assert "most allowed" in rednose.read_fix(reply("abcd"), here)[1]
@@ -264,3 +264,22 @@ def test_breaks_are_shared_between_files():
     plan = rednose.plan_breaks({"a.py": old, "b.py": old}, {"a.py": new, "b.py": new})
     assert len(plan) == rednose.MAX_BREAKS
     assert [w["file"] for w in plan].count("a.py") == rednose.MAX_BREAKS // 2
+
+
+def test_nothing_leaks_from_one_test_run_to_the_next(tmp_path):
+    (tmp_path / "shop.py").write_text("PRICE = 1\n")
+    (tmp_path / "test_mess.py").write_text(
+        "import pathlib, shop\n\ndef test_mess():\n"
+        "    assert shop.PRICE == 1 and not pathlib.Path('left').exists()\n"
+        "    pathlib.Path('left').write_text('x')\n"
+        "    pathlib.Path('shop.py').write_text('PRICE = 2')\n")
+    project = rednose.Project(tmp_path)
+    assert [project.run([], {})[0] for _ in range(3)] == [0, 0, 0]
+    assert (tmp_path / "shop.py").read_text() == "PRICE = 1\n" and project.runs == 3
+
+
+def test_rejected_work_is_recorded(world):
+    case = world(SNEAKY, RED, BAD_FIX, FIX)
+    assert case["proof"]["thrown_away"][0] == "It may not import os."
+    assert "Thrown away along the way" in rednose.receipt(type("C", (), {"data": case}))
+    assert case["proof"]["clean_copies"] > 5

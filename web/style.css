@@ -121,8 +121,13 @@ details { margin-top: 26px; } summary { cursor: pointer; font-weight: 750; }
 .checks h2 { margin: 0 0 4px; font-size: 1.6rem; font-weight: 850; font-stretch: 84%; }
 .checks p { margin: 0 0 18px; max-width: 70ch; }
 .checks ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px 32px; }
-.checks li { display: grid; grid-template-columns: 3.2rem 1fr; gap: 10px; align-items: baseline; padding: 8px 0; font-weight: 600; }
-.checks strong { text-align: center; border-radius: 3px; color: var(--ink); background: #6fe3a6; } .checks .not strong { background: #ff93a1; }
+.checks li { display: grid; gap: 10px; align-items: baseline; padding: 8px 0; font-weight: 600; }
+.checks strong { text-align: center; border-radius: 3px; color: var(--ink); background: #6fe3a6; } .checks .not strong { background: #ff93a1; } .checks .unsure strong { background: var(--gold); }
+.checks li { grid-template-columns: 4.2rem 1fr; }
+.checks h3 { margin: 30px 0 6px; font-size: 1.15rem; font-weight: 800; }
+.checks code { font: 400 .8rem/1.6 "Martian Mono", monospace; overflow-wrap: anywhere; }
+.checks small { display: block; font-size: .92rem; font-weight: 500; overflow-wrap: anywhere; }
+.checks .button { margin-top: 22px; }
 
 /* Tacky mode: for the Ugliest Sweater judges */
 #marquee { margin: 0; overflow: hidden; white-space: pre; background: var(--gold); color: #c90d26; font: 700 1.5rem/2 "Comic Sans MS", "Comic Neue", cursive; }

@@ -63,15 +63,16 @@ def state():
 facts = {"checks": None, "try": [], "at": 0}
 
 
-def status_of(url):
+def ask(method, url):
+    """Returns (status, what the refusal said). No answer at all is (None, "")."""
+    req = urllib.request.Request(url, method=method, headers={"User-Agent": "rednose"})
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "rednose"})
         with urllib.request.urlopen(req, timeout=15) as res:
-            return res.status
+            return res.status, ""
     except urllib.error.HTTPError as err:
-        return err.code
+        return err.code, " ".join(err.read(300).decode(errors="replace").split())[:140]
     except OSError:
-        return None
+        return None, ""
 
 
 def look_for_tokens():
@@ -83,27 +84,48 @@ def look_for_tokens():
     return bool(named) or any(f.exists() and f.stat().st_size for f in files)
 
 
+PROBES = [  # who, method, path, and the answer a locked-down connector must give
+    ("github", "GET", f"/repos/{rednose.REPO}", 200),
+    ("github", "GET", "/user", 403),
+    ("github", "GET", "/user/repos", 403),
+    ("box", "GET", "/2.0/folders/0/items", 200),
+    ("box", "GET", "/2.0/files/0/content", 403),
+    ("box", "DELETE", "/2.0/files/0", 403),  # 0 is never a real file
+]
+
+
 def check_facts():
     """Try the things that should be impossible, and report what really happened."""
-    checks = {"at": time.time(), "no_tokens": not look_for_tokens()}
+    checks = {"at": time.time(), "no_tokens": not look_for_tokens(), "probes": []}
     checks |= rednose.probe_sandbox(rednose.sandbox())
+    for who, name in (("github", "github_only"), ("box", "box_add_only")):
+        try:
+            base = rednose.connector(who)
+        except rednose.Problem:
+            checks[name] = None
+            continue
+        if not base:
+            continue
+        answers = []
+        for service, method, path, want in PROBES:
+            if service == who:
+                got, said = ask(method, base + path)
+                answers.append({"who": who, "ask": f"{method} {path}", "want": want,
+                                "got": got, "said": said})
+        checks["probes"] += answers
+        # No answer is not proof of anything, so it counts as unsure.
+        checks[name] = (None if any(a["got"] is None for a in answers)
+                        else all(a["got"] == a["want"] for a in answers))
     try:
-        github, box = rednose.connector("github"), rednose.connector("box")
-        checks["github_only"] = bool(github) and (
-            status_of(f"{github}/repos/{rednose.REPO}") == 200
-            and status_of(f"{github}/user") == 403 and status_of(f"{github}/user/repos") == 403)
-        if box:
-            checks["box_add_only"] = (status_of(f"{box}/2.0/folders/0/items?limit=1") == 200
-                                      and status_of(f"{box}/2.0/files/1/content") == 403)
         facts["try"] = [i["number"] for i in rednose.GitHub().get(
             "/issues?state=open&labels=try-me&per_page=20") if "pull_request" not in i]
     except rednose.Problem:
-        checks.setdefault("github_only", False)
+        pass
     facts["checks"] = checks
 
 
-def refresh_facts():
-    if time.monotonic() - facts["at"] > 600 or not facts["at"]:
+def refresh_facts(older_than=600):
+    if time.monotonic() - facts["at"] > older_than or not facts["at"]:
         facts["at"] = time.monotonic()
         threading.Thread(target=check_facts, daemon=True).start()
 
@@ -207,6 +229,9 @@ class Page(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Nothing here."})
 
     def do_POST(self):
+        if self.path == "/api/check":  # anyone may ask, but not constantly
+            refresh_facts(older_than=20)
+            return self.reply(202, {"checking": True})
         if self.path == "/api/try":
             if self.headers.get("Content-Type") != "application/json":
                 return self.reply(415, {"error": "Send JSON."})
