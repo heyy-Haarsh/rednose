@@ -12,7 +12,7 @@ Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas).
 4. **Writes a fix.** The AI changes one existing file.
 5. **Sees it pass.** The new test and the rest of the suite must all pass.
 
-It then comments on the issue with the evidence and opens a **draft** pull request. It never merges anything. If the report isn't a bug, it says why.
+It then comments on the issue with the evidence, opens a **draft** pull request, and files a dated copy of the evidence in Box if that connector is allowed. It never merges anything. If the report isn't a bug, it says why.
 
 The page shows each run live. The beetle is knitted row by row as the work goes on, and its nose turns red when the bug is reproduced and green when it's fixed. Any finished run can be replayed. Press the nose.
 
@@ -20,6 +20,7 @@ The page shows each run live. The beetle is knitted row by row as the work goes 
 
 - **It runs code**, so it needs a real Linux machine that isn't yours.
 - **The GitHub connector** holds the token outside the Sprite. The agent calls `http://sprite.internal/v1/gateway/github/...` and never sees a credential.
+- **The Box connector** is optional. It keeps a "Red Nose evidence" folder, one file per run, and checks each upload's hash.
 - **It sleeps when nobody needs it**, and wakes for a visitor or a schedule.
 
 ## Set it up
@@ -38,6 +39,8 @@ fly sprites config update -s rednose --url-auth public
 
 To work on another repo, set `"repo": "owner/name"` in `~/.rednose/config.json`.
 
+While someone is watching the page, it looks for new issues every 30 seconds. After three quiet minutes it stops, so the Sprite can sleep.
+
 ### Check for new issues on a schedule
 
 ```bash
@@ -54,6 +57,14 @@ fly sprites automations create -o YOUR_ORG rednose night-shift \
 - AI-written code can't import outside the project and a short safe list, or use calls such as `open` and `eval`.
 - Tests run with a clean environment and, where the Sprite allows it, no network. The page shows this for each run.
 - Even so, it runs the repo's own code. Only point it at repos you trust.
+
+## Lock the connectors down
+
+By default the GitHub connector can reach every repo you can. In `policies/`, `github.json` limits it to the demo repo and `box.json` limits Box to folders and uploads. Apply one from your own computer:
+
+```bash
+fly sprites api /v1/oauth/connections/CONNECTION_ID -X PUT -H "Content-Type: application/json" -d @policies/github.json
+```
 
 ## Tests
 

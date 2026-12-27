@@ -16,6 +16,7 @@ import ast
 import base64
 import difflib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -37,6 +38,7 @@ MAX_TRIES = 3
 MAX_SOURCE = 60_000
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 LABEL = "rednose"
+BOX_FOLDER = "Red Nose evidence"
 SAFE_IMPORTS = {"pytest", "math", "decimal", "fractions", "datetime", "re", "json",
                 "itertools", "collections", "string", "functools", "typing",
                 "dataclasses", "enum", "__future__"}
@@ -125,10 +127,10 @@ def awake():
 
 # ------------------------------------------------- GitHub, through the connector
 
-def http(method, url, body=None):
-    data = json.dumps(body).encode() if body is not None else None
+def http(method, url, body=None, kind="application/json"):
+    data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method=method, headers={
-        "Content-Type": "application/json", "Accept": "application/json",
+        "Content-Type": kind, "Accept": "application/json",
         "User-Agent": "rednose"})
     try:
         with urllib.request.urlopen(req, timeout=60) as res:
@@ -142,13 +144,39 @@ def http(method, url, body=None):
                       "Is this running inside the Sprite?") from None
 
 
+def connector(provider):
+    """The gateway address of a connector this Sprite may use, or None."""
+    listing = json.dumps(http("GET", f"{GATEWAY}/list"))
+    found = re.search(rf'https?://[^"\s]*/gateway/{provider}/[^"/\s\\]+', listing)
+    return found.group(0) if found else None
+
+
+def file_in_box(base, name, text):
+    """Keep a copy of the evidence in Box. Returns the new file's id."""
+    items = http("GET", f"{base}/2.0/folders/0/items?limit=1000&fields=id,type,name")["entries"]
+    folder = next((i["id"] for i in items
+                   if i["type"] == "folder" and i["name"] == BOX_FOLDER), None)
+    if not folder:
+        folder = http("POST", f"{base}/2.0/folders",
+                      {"name": BOX_FOLDER, "parent": {"id": "0"}})["id"]
+    data, mark = text.encode(), f"rednose{time.time_ns()}"
+    about = json.dumps({"name": name, "parent": {"id": folder}})
+    body = (f'--{mark}\r\nContent-Disposition: form-data; name="attributes"\r\n\r\n{about}\r\n'
+            f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+            "Content-Type: text/markdown\r\n\r\n").encode() + data + f"\r\n--{mark}--\r\n".encode()
+    saved = http("POST", f"{base}/upload/files/content", body,
+                 f"multipart/form-data; boundary={mark}")["entries"][0]
+    if saved["sha1"] != hashlib.sha1(data).hexdigest():
+        raise Problem("Box saved something different from what was sent.")
+    return saved["id"]
+
+
 class GitHub:
     def __init__(self):
-        listing = json.dumps(http("GET", f"{GATEWAY}/list"))
-        found = re.search(r'https?://[^"\s]*/gateway/github/[^"/\s\\]+', listing)
-        if not found:
+        base = connector("github")
+        if not base:
             raise Problem("No GitHub connector. Check its access policy allows this Sprite.")
-        self.base = f"{found.group(0)}/repos/{REPO}"
+        self.base = f"{base}/repos/{REPO}"
 
     def get(self, path):
         return http("GET", self.base + path)
@@ -452,6 +480,23 @@ def report(case, pull=None):
     return "\n\n".join(parts + [foot])
 
 
+def archive(case, pull):
+    """File the evidence, if there's a Box connector. A run never fails over this."""
+    try:
+        base = connector("box")
+        if not base:
+            return
+        steps = "\n".join(f"- {e['t']:.1f} s: {e['text']}" for e in case.data["events"])
+        stamp = time.strftime("%Y-%m-%d %H%M%S", time.gmtime())
+        number = case.data["number"]
+        text = (f"# Issue {number}: {case.data['title']}\n\n{case.data['url']}\n\n"
+                f"{report(case, pull)}\n\n## Everything it did\n\n{steps}\n")
+        case.prove(box_file=file_in_box(base, f"Issue {number} - {stamp}.md", text))
+        case.log("file", "Filed the evidence in Box", "ok")
+    except (Problem, KeyError, IndexError, TypeError) as err:
+        case.log("file", f"Couldn't file the evidence in Box: {err}", "bad")
+
+
 def work_on(number, dry_run=False):
     github = GitHub()
     issue = github.get(f"/issues/{int(number)}")
@@ -484,6 +529,7 @@ def work_on(number, dry_run=False):
                 case.log("green", "Opened a draft pull request", "ok")
             posted = github.post(f"/issues/{number}/comments", {"body": report(case, pull)})
             case.prove(comment_url=posted["html_url"])
+            archive(case, pull)
         case.finish("fixed" if files else "reproduced" if red else "not_reproduced")
     except Exception as err:
         text = str(err) if isinstance(err, Problem) else f"Unexpected {type(err).__name__}: {err}"

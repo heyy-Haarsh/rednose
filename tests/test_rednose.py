@@ -1,3 +1,4 @@
+import hashlib
 import http.server
 import json
 import subprocess
@@ -27,7 +28,7 @@ def world(tmp_path, monkeypatch):
     for args in (["init", "-q"], ["add", "."],
                  ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
         subprocess.run(["git", *args], cwd=repo, check=True)
-    calls = []
+    calls, providers = [], ["github"]
     issue = {"number": 2, "title": "500 is charged", "body": "Should be free",
              "author_association": "OWNER", "user": {"login": "me"}, "labels": []}
 
@@ -40,7 +41,10 @@ def world(tmp_path, monkeypatch):
         def do_GET(self):
             port = self.server.server_address[1]
             if self.path.endswith("/list"):
-                self.answer([{"gateway_base_url": f"http://127.0.0.1:{port}/gateway/github/c1"}])
+                self.answer([{"gateway_base_url": f"http://127.0.0.1:{port}/gateway/{p}/c1"}
+                             for p in providers])
+            elif "/2.0/folders/0/items" in self.path:
+                self.answer({"entries": []})
             elif "/issues?" in self.path:
                 self.answer([issue, {**issue, "number": 3, "author_association": "NONE"},
                              {**issue, "number": 4, "pull_request": {}}])
@@ -54,7 +58,16 @@ def world(tmp_path, monkeypatch):
                 self.answer({"default_branch": "main"})
 
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+            if "/gateway/box/" in self.path:
+                calls.append((self.path.split("/c1")[-1], raw))
+                if self.path.endswith("/2.0/folders"):
+                    return self.answer({"id": "77"})
+                mark = raw.split(b"\r\n")[0]
+                sent = raw.split(b"\r\n\r\n", 2)[2].rsplit(b"\r\n" + mark, 1)[0]
+                sha = "wrong" if "corrupt" in providers else hashlib.sha1(sent).hexdigest()
+                return self.answer({"entries": [{"id": "88", "sha1": sha}]})
+            body = json.loads(raw)
             what = self.path.split("rednose-demo")[-1]
             calls.append((what, body))
             self.answer({"sha": "new", "html_url": "https://example.test" + what})
@@ -74,7 +87,7 @@ def world(tmp_path, monkeypatch):
         monkeypatch.setattr(rednose, "ask_ai", lambda prompt: left.pop(0))
         return rednose.work_on(2)
 
-    play.calls, play.issue = calls, issue
+    play.calls, play.issue, play.providers = calls, issue, providers
     yield play
     server.shutdown()
 
@@ -122,6 +135,21 @@ def test_new_issues_skips_strangers_pulls_and_finished_work(world):
     assert rednose.new_issues() == [2]
     world(RED, FIX)
     assert rednose.new_issues() == []
+
+
+def test_evidence_goes_to_box(world):
+    world.providers.append("box")
+    case = world(RED, FIX)
+    assert case["proof"]["box_file"] == "88"
+    upload = dict(world.calls)["/upload/files/content"]
+    assert upload.index(b'name="attributes"') < upload.index(b'name="file"')
+    assert b'"id": "77"' in upload and b"Every test passes" in upload
+
+
+def test_box_trouble_never_spoils_a_run(world):
+    world.providers += ["box", "corrupt"]
+    case = world(RED, FIX)
+    assert case["status"] == "fixed" and "box_file" not in case["proof"]
 
 
 def test_tests_have_no_network(tmp_path):

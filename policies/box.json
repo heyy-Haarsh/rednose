@@ -1,0 +1,1 @@
+{"access_policy":{"allow_all":false,"name_prefix":"rednose","allowed_endpoints":["/2.0/folders","/2.0/folders/0/items","/upload/files/content"]}}

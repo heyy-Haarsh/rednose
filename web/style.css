@@ -52,6 +52,10 @@ main { max-width: 1120px; margin: auto; padding: 0 24px 72px; }
 .button:hover { background: #a80a1f; }
 .button.second { background: var(--wool); color: var(--ink); outline-color: #16241d80; }
 .button.second:hover { background: #fff; }
+a.button { text-decoration: none; }
+.button.quiet { background: none; color: var(--wool); outline-color: #fff3d680; }
+.button.quiet:hover { background: var(--pine-deep); }
+.small { grid-column: 1 / -1; margin: 0; max-width: 72ch; }
 .button:focus-visible { outline: 4px solid var(--gold); outline-offset: 3px; }
 .button:disabled { opacity: .6; cursor: default; }
 #run { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 16px; align-items: end; padding: 20px; background: var(--pine-deep); border-radius: 4px; }

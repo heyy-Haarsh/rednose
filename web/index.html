@@ -22,8 +22,10 @@
     <p class="lead">File a bug. Red Nose writes a test that fails, then a fix that makes it pass, and runs both before it says a word.</p>
     <div class="actions">
       <button id="replay" class="button" type="button" hidden>Replay this run</button>
-      <button id="open-run" class="button second" type="button" aria-expanded="false" aria-controls="run">Start a run</button>
+      <a id="report" class="button second" target="_blank" rel="noopener" hidden>Report a bug</a>
+      <button id="open-run" class="button quiet" type="button" aria-expanded="false" aria-controls="run">Start a run</button>
     </div>
+    <p class="small">New bugs are picked up within a minute while you watch. Bugs from outside the project wait until the owner approves them.</p>
     <form id="run" hidden>
       <label>Issue number <input id="issue" type="number" min="1" required inputmode="numeric"></label>
       <label>Key <input id="key" type="password" required autocomplete="off"></label>

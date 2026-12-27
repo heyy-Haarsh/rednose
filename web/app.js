@@ -4,6 +4,7 @@ const STAGES = [["read", "Read the bug", "#ffc21f"], ["test", "Write a test", "#
 const STATUS = { running: ["Working on it", "#ffc21f"], fixed: ["Fixed", "#6fe3a6"], reproduced: ["Reproduced, no fix yet", "#ff93a1"],
   not_reproduced: ["Not reproduced", "#dfe5df"], error: ["Stopped", "#ffb37a"] };
 const CARE = {
+  box: '<path d="M5 13h32v22H5zM5 13l5-7h22l5 7M16 20h10"/>',
   net: '<path d="M4 14h34l-5 20H9z"/><path d="M4 14q4 4 8.500 0t8.500 0 8.500 0 8.500 0M8 38 34 6"/>',
   twice: '<circle cx="21" cy="21" r="15"/><path d="M14 21h0M28 21h0" stroke-width="6"/>',
   suite: '<path d="M6 7h30v28H6z"/><circle cx="21" cy="21" r="9"/><path d="m17 21 3 3 5-6"/>',
@@ -21,7 +22,7 @@ const link = (href, text) => /^https:\/\//.test(href || "") ? el("a", { href, te
 function moment(item, count) {
   const events = item.events.slice(0, count), done = count >= item.events.length && item.status !== "running";
   const ok = stage => events.some(e => e.stage === stage && e.kind === "ok");
-  const last = [...events].reverse().find(e => e.stage !== "error");
+  const last = [...events].reverse().find(e => STAGES.some(s => s[0] === e.stage));
   return { events, done, red: ok("red"), green: ok("green"), now: done ? null : last?.stage,
     reached: last ? STAGES.findIndex(s => s[0] === last.stage) : -1 };
 }
@@ -71,6 +72,7 @@ function drawLabel(item, m) {
     if (p.offline && m.red) care.push(["net", "Tests ran with the network off"]);
     if (m.green) care.push(["suite", "Whole suite passes"]);
     if (p.pull_url) care.push(["hand", "Draft only: a person merges it"]);
+    if (p.box_file) care.push(["box", "Evidence filed in Box"]);
   }
   const wasOpen = $("label").querySelector("details")?.open;
   const careList = el("ul", { className: "care" });
@@ -105,6 +107,7 @@ function draw() {
   }
   const count = replay?.number === item.number ? replay.count : item.events.length;
   const key = JSON.stringify([item.number, item.started, item.status, count, item.proof.comment_url, state.cases.map(c => [c.number, c.status])]);
+  $("report").href = `https://github.com/${state.repo}/issues/new`; $("report").hidden = false;
   if (key === shown) return;
   shown = key;
   const m = moment(item, count);
@@ -182,7 +185,7 @@ async function poll() {
     quiet = state.running ? 0 : quiet + 1;
     draw();
   } catch { quiet++; }
-  if (quiet < 8) timer = setTimeout(poll, state?.running ? 900 : 8000);
+  if (quiet < 23) timer = setTimeout(poll, state?.running ? 900 : 8000);
 }
 document.addEventListener("visibilitychange", () => { quiet = 0; poll(); });
 drawLights(null); poll();

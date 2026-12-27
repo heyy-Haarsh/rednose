@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -43,7 +44,22 @@ def state():
             case["status"] = "error"  # the run was killed before it could finish
         cases.append(case)
     cases.sort(key=lambda c: c["started"], reverse=True)
+    running = any(c["status"] == "running" for c in cases)
     return {"repo": rednose.REPO, "running": running, "cases": cases[:30]}
+
+
+last_look = 0
+
+
+def look_for_bugs():
+    """While someone is watching, pick up new issues without being asked."""
+    global last_look
+    if time.monotonic() - last_look < 30 and last_look:
+        return
+    last_look = time.monotonic()
+    run = subprocess.Popen([sys.executable, str(HERE / "rednose.py"), "--new"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=run.wait, daemon=True).start()
 
 
 def start(number):
@@ -74,7 +90,10 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/api/state":
-            self.reply(200, state())
+            now = state()
+            self.reply(200, now)
+            if not now["running"]:
+                look_for_bugs()
         elif path in FILES:
             name, kind = FILES[path]
             self.reply(200, (HERE / "web" / name).read_bytes(), kind)
