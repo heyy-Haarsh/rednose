@@ -62,6 +62,9 @@ def setting(name, default):
 
 REPO = setting("REPO", "heyy-Haarsh/rednose-demo")
 AI_CMD = setting("AI_CMD", 'claude -p --tools "" --strict-mcp-config --permission-mode dontAsk')
+# The page runs as a service, whose search path can lack the AI's folder. Setup
+# saves the one that worked.
+os.environ["PATH"] = setting("PATH", os.environ.get("PATH", os.defpath))
 GATEWAY = setting("GATEWAY", "http://sprite.internal/v1/gateway")
 CLONE_URL = setting("CLONE_URL", f"https://github.com/{REPO}.git")
 
@@ -132,15 +135,23 @@ def only_one_run():
 
 @contextmanager
 def awake():
-    """Stop the Sprite going to sleep halfway through a run."""
-    tool = shutil.which("sprite-env")
-    if tool:
-        subprocess.run([tool, "keep-awake", "--for", "30m"], capture_output=True)
+    """Stop the Sprite going to sleep halfway through a run.
+
+    An awake Sprite costs money, so take this only when there is work to do.
+    """
+    def ask(*flags):
+        tool = shutil.which("sprite-env")
+        if tool:
+            try:
+                subprocess.run([tool, "keep-awake", *flags], capture_output=True, timeout=15)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+    ask("--for", "10m")
     try:
         yield
     finally:
-        if tool:
-            subprocess.run([tool, "keep-awake", "--release"], capture_output=True)
+        ask("--release")
 
 
 # ------------------------------------------------- GitHub, through the connector
@@ -932,9 +943,10 @@ def main():
     if bool(args.issue) == args.new:
         parser.error("give an issue number, or --new")
     try:
-        with only_one_run(), awake():
+        with only_one_run():
             for number in (new_issues() if args.new else [args.issue]):
-                work_on(number, args.dry_run)
+                with awake():
+                    work_on(number, args.dry_run)
     except Problem as err:
         sys.exit(f"Red Nose stopped: {err}")
 

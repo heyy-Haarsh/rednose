@@ -2,6 +2,7 @@ import base64
 import hashlib
 import http.server
 import json
+import os
 import subprocess
 import threading
 
@@ -283,3 +284,35 @@ def test_rejected_work_is_recorded(world):
     assert case["proof"]["thrown_away"][0] == "It may not import os."
     assert "Thrown away along the way" in rednose.receipt(type("C", (), {"data": case}))
     assert case["proof"]["clean_copies"] > 5
+
+
+def test_looking_for_bugs_does_not_keep_the_sprite_awake(world, monkeypatch, tmp_path):
+    tool = tmp_path / "bin" / "sprite-env"
+    tool.parent.mkdir()
+    tool.write_text(f"#!/bin/sh\necho \"$@\" >> {tmp_path}/holds\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tool.parent}:{os.environ['PATH']}")
+    monkeypatch.setattr(rednose, "new_issues", lambda: [])
+    monkeypatch.setattr(rednose.sys, "argv", ["rednose.py", "--new"])
+    rednose.main()
+    assert not (tmp_path / "holds").exists()
+    with rednose.awake():
+        pass
+    assert (tmp_path / "holds").read_text().split("\n")[:2] == ["keep-awake --for 10m", "keep-awake --release"]
+
+
+def test_results_go_to_their_own_branch(world, monkeypatch):
+    import publish
+    monkeypatch.setattr(publish, "gather", lambda: {"at": 1})
+    publish.push({"status.json": "{}"}, "Status")
+    sent = dict(world.calls)
+    assert sent["/git/commits"]["parents"] == [] and "base_tree" not in sent["/git/trees"]
+    assert "/git/refs/heads/status" in sent
+
+
+def test_the_saved_search_path_is_used(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"path": "/somewhere/ai:/usr/bin:/bin"}))
+    out = subprocess.run([rednose.sys.executable, "-c", "import rednose, os; print(os.environ['PATH'])"],
+                         env={**os.environ, "REDNOSE_HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+                         cwd=rednose.Path(rednose.__file__).parent, capture_output=True, text=True)
+    assert out.stdout.strip() == "/somewhere/ai:/usr/bin:/bin"

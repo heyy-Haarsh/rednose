@@ -1,6 +1,6 @@
 # Red Nose
 
-**A bug report goes in. A failing test comes out, then a fix that makes it pass.** Then it tries to break its own fix. It all happens on its own Fly.io Sprite, inside an extremely ugly sweater.
+**My personal agent for the bugs I never get round to.** It lives on a Fly.io Sprite and watches my project. A bug report goes in. A failing test comes out, then a fix that makes it pass. Then it tries to break its own fix. It all happens on its own Fly.io Sprite, inside an extremely ugly sweater.
 
 Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas).
 
@@ -40,7 +40,7 @@ fly sprites config update -s rednose --url-auth public
 
 To work on another repo, set `"repo": "owner/name"` in `~/.rednose/config.json`.
 
-While someone is watching the page, it looks for new issues every 30 seconds. After three quiet minutes it stops, so the Sprite can sleep.
+While someone is watching the page, it looks for new issues every 30 seconds. After two quiet minutes it stops, so the Sprite can sleep.
 
 ### Check for new issues on a schedule
 

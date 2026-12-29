@@ -19,7 +19,7 @@ if [ ! -s "$state/config.json" ]; then
     name="${ai%% *}"
     command -v "$name" >/dev/null || continue
     if (cd "$scratch" && echo 'Reply with only the word JINGLE.' | timeout 60 bash -c "$ai" 2>/dev/null | grep -q JINGLE); then
-      AI="$ai" .venv/bin/python -c 'import json,os; print(json.dumps({"ai_cmd": os.environ["AI"]}))' > "$state/config.json"
+      AI="$ai" .venv/bin/python -c 'import json,os; print(json.dumps({"ai_cmd": os.environ["AI"], "path": os.environ["PATH"]}))' > "$state/config.json"
       echo "Using $name."
       break
     fi

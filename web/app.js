@@ -284,7 +284,7 @@ async function poll() {
     quiet = state.running ? 0 : quiet + 1;
     draw();
   } catch { quiet++; }
-  if (quiet < 23) timer = setTimeout(poll, state?.running ? 900 : 8000);
+  if (quiet < 14) timer = setTimeout(poll, state?.running ? 900 : 8000);
 }
 document.addEventListener("visibilitychange", () => { quiet = 0; poll(); });
 drawLights(null); poll();
